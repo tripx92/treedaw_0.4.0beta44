@@ -35,6 +35,7 @@ class ArrState {
     var autoFade by mutableStateOf(false)
     var punchOn by mutableStateOf(false); var punchIn by mutableFloatStateOf(0f); var punchOut by mutableFloatStateOf(16f)
     val cues = mutableStateListOf<Cue>()
+    var loopOn by mutableStateOf(false); var loopS by mutableFloatStateOf(0f); var loopE by mutableFloatStateOf(16f)   // Loop Selection
     var selPlace by mutableStateOf<Place?>(null)     // выбранный блок (кнопки точного сдвига)
     var dropTrack by mutableIntStateOf(-1)           // подсветка дорожки-цели при вертикальном перетаскивании
     var snap by mutableFloatStateOf(1f)              // шаг привязки (доли)
@@ -55,13 +56,21 @@ fun UiState.arrPush() {
     }
     Native.arrPut(p, arr.places.size, l.toFloatArray(), l.size)
 }
+fun UiState.arrLoopPush() { Native.arrLoop(arr.loopOn, arr.loopS, arr.loopE) }
+fun UiState.arrLoopFromSel() {
+    val a = arr; if (a.selEnd - a.selStart < 0.25f) { message = "Выделите диапазон на линейке (протяжка) или протяните полосу Loop внизу линейки"; return }
+    a.loopS = max(0f, kotlin.math.round(a.selStart * 4f) / 4f); a.loopE = max(a.loopS + 0.25f, kotlin.math.round(a.selEnd * 4f) / 4f); a.loopOn = true; arrLoopPush()
+}
+fun UiState.arrAddCue() { val b = snap[0]; if (arr.cues.none { kotlin.math.abs(it.beat - b) < 0.05f }) arr.cues.add(Cue(max(0f, b), "Cue ${arr.cues.size + 1}")) }
+fun UiState.arrPrevCue() { val b = snap[0]; arr.cues.filter { it.beat < b - 0.05f }.maxByOrNull { it.beat }?.let { arrSeek(it.beat) } ?: arrSeek(0f) }
+fun UiState.arrNextCue() { val b = snap[0]; arr.cues.filter { it.beat > b + 0.05f }.minByOrNull { it.beat }?.let { arrSeek(it.beat) } }
 fun UiState.arrPunchPush() { Native.arrPunch(arr.punchOn, arr.punchIn, arr.punchOut) }
-fun UiState.arrSetOn(v: Boolean) { arr.on = v; if (v) { tree.on = false; arr.recording = false; Native.c(Native.OP_ARR_REC, 0); arrPush() }; Native.c(Native.OP_ARR_ON, if (v) 1 else 0) }
+fun UiState.arrSetOn(v: Boolean) { arr.on = v; if (v) { arrLoopPush(); tree.on = false; arr.recording = false; Native.c(Native.OP_ARR_REC, 0); arrPush() }; Native.c(Native.OP_ARR_ON, if (v) 1 else 0) }
 fun UiState.arrSetRecord(v: Boolean) {
     if (v) {
         arr.on = false; Native.c(Native.OP_ARR_ON, 0); arr.recording = true; arr.open.clear()
         if (!playing) Native.c(Native.OP_PLAY)
-        arrPunchPush()
+        arrPunchPush(); arrLoopPush()
         Native.c(Native.OP_ARR_REC, 1)   // движок сам открывает блоки для уже играющих клипов на текущей доле
         for (t in tracks) if (t.playing >= 0 && !arr.open.containsKey(t.id)) arr.open[t.id] = t.playing to snap[0]   // подстраховка до прихода событий
     }
@@ -215,6 +224,7 @@ fun UiState.sessionToJson(): String {
                 val buf = FloatArray(512 * 4); val n = Native.getNotes(t.id, s, buf); val na = JSONArray()
                 for (j in 0 until n) na.put(JSONArray().put(buf[j * 4].toDouble()).put(buf[j * 4 + 1].toDouble()).put(buf[j * 4 + 2].toInt()).put(buf[j * 4 + 3].toInt()))
                 co.put("notes", na)
+                if (k.info[30] > 0.5f) { val sd = FloatArray(Seq.PACK); if (Native.seqGet(t.id, s, sd) > 0) co.put("seq", seqToJson(sd)) }
             }
             clips.put(co)
         }
@@ -225,7 +235,7 @@ fun UiState.sessionToJson(): String {
     val al = JSONArray(); for (ln in arr.lanes) { if (ln.pts.isEmpty()) continue; val pa = JSONArray(); for (q in ln.pts) pa.put(JSONArray().put(q.beat.toDouble()).put(q.v.toDouble()).put(if (q.hold) 1 else 0)); al.put(JSONObject().put("track", ln.track).put("param", ln.param).put("pts", pa)) }
     root.put("arrLanes", al)
     val cu = JSONArray(); for (c in arr.cues) cu.put(JSONObject().put("beat", c.beat.toDouble()).put("name", c.name)); root.put("cues", cu)
-    root.put("punch", JSONArray().put(if (arr.punchOn) 1 else 0).put(arr.punchIn.toDouble()).put(arr.punchOut.toDouble())).put("autoFade", arr.autoFade)
+    root.put("punch", JSONArray().put(if (arr.punchOn) 1 else 0).put(arr.punchIn.toDouble()).put(arr.punchOut.toDouble())).put("autoFade", arr.autoFade).put("loop", JSONArray().put(if (arr.loopOn) 1 else 0).put(arr.loopS.toDouble()).put(arr.loopE.toDouble()))
     root.put("arrangement", ar); root.put("tree", treeToJson()); root.put("treeOn", tree.on); root.put("midiMap", midiMapToJson())
     return root.toString(1)
 }
@@ -327,7 +337,10 @@ fun UiState.loadSessionJson(text: String) {
                     "midi" -> {
                         val na = co.optJSONArray("notes") ?: JSONArray(); val d = FloatArray(na.length() * 4)
                         for (k in 0 until na.length()) { val n = na.getJSONArray(k); for (q in 0..3) d[k * 4 + q] = n.getDouble(q).toFloat() }
-                        Native.setClipNotes(t.id, s, d, na.length(), co.optDouble("len", 4.0).toFloat()); t.clips[s].name = co.optString("name", "MIDI")
+                        val so = co.optJSONObject("seq")
+                        if (so != null) Native.seqPut(t.id, s, seqFromJson(so), co.optDouble("len", 4.0).toFloat())   // Step Sequencer клип (старые сессии этого поля не имеют)
+                        else Native.setClipNotes(t.id, s, d, na.length(), co.optDouble("len", 4.0).toFloat())
+                        t.clips[s].name = co.optString("name", "MIDI")
                     }
                     "audio" -> {
                         val u = co.optString("src"); val w = co.optString("wav")
@@ -357,6 +370,7 @@ fun UiState.loadSessionJson(text: String) {
         root.optJSONArray("cues")?.let { ca -> for (i in 0 until ca.length()) { val o = ca.optJSONObject(i) ?: continue; arr.cues.add(Cue(o.optDouble("beat").toFloat(), o.optString("name", "Cue"))) } }
         root.optJSONArray("punch")?.let { pu -> if (pu.length() >= 3) { arr.punchOn = pu.optInt(0) != 0; arr.punchIn = pu.optDouble(1).toFloat(); arr.punchOut = pu.optDouble(2).toFloat() } }
         arr.autoFade = root.optBoolean("autoFade", false)
+        root.optJSONArray("loop")?.let { lp -> if (lp.length() >= 3) { arr.loopOn = lp.optInt(0) != 0; arr.loopS = lp.optDouble(1).toFloat(); arr.loopE = lp.optDouble(2).toFloat() } }
         // сэмплер-дорожки пересобираются из своих исходных клипов (слайсы и режимы вычисляются заново), затем возвращаются параметры инструмента
         var guard = 0; while (busy && guard++ < 200) delay(50)
         for ((_, nt, sf) in samplerJobs) {

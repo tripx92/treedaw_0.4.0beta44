@@ -18,6 +18,7 @@ fun UiState.handleShortcut(e: KeyEvent): Boolean {
             val p = arr.selPlace
             if (inArr && p != null) { arrSplit(p, snap[0]); true } else false
         }
+        Key.L -> if (inArr) { arrLoopFromSel(); true } else false      // Loop Selection
         Key.C -> if (inArr) { arrCopySel(); true } else false
         Key.V -> if (inArr) { arrPaste(); true } else false
         Key.T -> { addTrack(if (shift) 1 else 0)?.let { selTrack = it.id }; true }   // Ctrl+T audio, Ctrl+Shift+T MIDI

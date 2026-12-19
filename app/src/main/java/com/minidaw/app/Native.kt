@@ -74,6 +74,11 @@ object Native {
     external fun setClipAudio(t: Int, s: Int, data: FloatArray, frames: Int, ch: Int, rate: Int, bars: Float): Boolean
     external fun setClipNotes(t: Int, s: Int, data: FloatArray, count: Int, lenBeats: Float): Boolean
     external fun getNotes(t: Int, s: Int, out: FloatArray): Int
+    external fun seqPut(t: Int, s: Int, data: FloatArray?, lenBeats: Float): Boolean
+    external fun seqFromNotes(t: Int, s: Int): Boolean
+    external fun seqToNotes(t: Int, s: Int): Boolean
+    external fun seqGet(t: Int, s: Int, out: FloatArray): Int
+    external fun seqSet(t: Int, s: Int, packed: Int, v: Float)
     external fun getClipInfo(t: Int, s: Int, out: FloatArray): Boolean
     external fun trackCfg(t: Int, out: FloatArray): Boolean
     external fun projectCfg(out: FloatArray)
@@ -147,6 +152,7 @@ object Native {
     external fun detectTransients(t: Int, s: Int, sens: Float): Boolean
     external fun getTransients(t: Int, s: Int, out: FloatArray): Int
     external fun arrPunch(on: Boolean, inBeat: Float, outBeat: Float)
+    external fun arrLoop(on: Boolean, startBeat: Float, endBeat: Float)
     external fun arrBack()
     external fun arrTaken(): Long
     external fun clipEnvPut(t: Int, s: Int, data: FloatArray): Boolean

@@ -54,12 +54,14 @@ fun ClipWarpView(ui: UiState) {
                 Btn(if (inspector) "◀ Inspector" else "Inspector ▶", inspector, Modifier.width(92.dp).height(28.dp), Pal.blue) { inspector = !inspector }
                 if (clip.type == 1) Btn("SPLIT STEMS", false, Modifier.width(92.dp).height(28.dp), Pal.orange) { ui.splitStems(t, s) }
                 if (clip.type == 2 && clip.code.isNotEmpty()) Btn(L("Код ↗", "Code ↗"), false, Modifier.width(60.dp).height(28.dp), Pal.blue) { ui.tab = 4 }
+                if (clip.type == 2 && clip.code.isEmpty() && clip.info[30] < 0.5f) Btn("→ Step", false, Modifier.width(52.dp).height(28.dp), Pal.blue) { ui.midiToSeq(t, s) }
                 Btn("Bounce", false, Modifier.width(56.dp).height(28.dp)) { ui.bipDlg = intArrayOf(t.id, s) }
                 Btn("Dup", false, Modifier.width(38.dp).height(28.dp)) { ui.duplicateClip(t, s) }
                 Btn("Delete", false, Modifier.width(52.dp).height(28.dp), Pal.red) { ui.deleteClip(t, s) }
             } else {
                 Btn("Load audio…", false, Modifier.width(96.dp).height(28.dp)) { ui.requestLoad(t, s) }
                 if (t.isInst) Btn("New MIDI clip", false, Modifier.width(100.dp).height(28.dp), Pal.green) { ui.newMidiClip(t, s) }
+                if (t.isInst) Btn("New Step clip", false, Modifier.width(100.dp).height(28.dp), Pal.green) { ui.newStepSeqClip(t, s) }
             }
         }
         if (clip.empty) { SceneParams(ui, s); return@Column }
@@ -69,7 +71,8 @@ fun ClipWarpView(ui: UiState) {
             if (inspector) Column(Modifier.width(236.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ClipParams(ui, t, s, clip); SceneParams(ui, s)
             }
-            if (clip.type == 2) PianoRoll(ui, t, s, clip.code.isNotEmpty(), Modifier.weight(1f).fillMaxHeight())
+            if (clip.type == 2 && clip.info[30] > 0.5f) StepSeqEditor(ui, t, s, Modifier.weight(1f).fillMaxHeight())
+            else if (clip.type == 2) PianoRoll(ui, t, s, clip.code.isNotEmpty(), Modifier.weight(1f).fillMaxHeight())
             else Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (clip.type == 1) WaveEditor(ui, t, s, clip)
             }

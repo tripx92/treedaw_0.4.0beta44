@@ -1,6 +1,4 @@
 package com.minidaw.app
-import androidx.compose.foundation.gestures.detectDragGestures
-import kotlin.math.roundToInt
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -346,6 +344,7 @@ fun ClipSlot(ui: UiState, t: TrackUi, s: Int) {
                 val item: @Composable (String, () -> Unit) -> Unit = { label, f -> DropdownMenuItem(text = { Text(label, fontSize = 12.sp) }, onClick = { menu = false; f() }) }
                 if (t.type == 0) item("Load audio…") { ui.requestLoad(t, s) }
                 if (t.isInst) { item(if (clip.empty) "New MIDI clip" else "Edit notes") { if (clip.empty) ui.newMidiClip(t, s); ui.editor = t.id to s }
+                    if (clip.empty) item("New Step Sequencer clip") { ui.newStepSeqClip(t, s); ui.editor = t.id to s }
                     if (clip.empty) item("New Strudel ⌁") { ui.newStrudelClip(t, s) }
                     if (clip.code.isNotEmpty()) { item("Code ⌁") { ui.openStrudelCode(t, s) }; item("Bake to MIDI") { ui.bakeStrudel(t, s) } }
                     item("Load .mid…") { ui.requestMidiLoad(t, s) }

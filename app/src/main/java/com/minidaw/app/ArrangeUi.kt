@@ -24,11 +24,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val ROW = 46.dp
 private val LANE_H = 54.dp
-private val RULER = 22.dp
+private val RULER = 44.dp
 private val HEAD_W = 96.dp
 private val laneNames = listOf("Volume", "Pan", "Send A", "Send B", "Cutoff", "Master Vol", "Tempo", "Delay", "Send A Pre", "Send B Pre")
 private val toolNames = listOf("Pointer", "Time Sel", "Knife", "Pencil", "Eraser")
@@ -49,6 +50,11 @@ fun ArrangeView(ui: UiState) {
             Btn("[▶", false, Modifier.width(34.dp).height(26.dp), Pal.red) { a.punchIn = ui.snapBeat(); if (a.punchOut <= a.punchIn) a.punchOut = a.punchIn + 16f; ui.arrPunchPush() }
             Btn("◀]", false, Modifier.width(34.dp).height(26.dp), Pal.red) { a.punchOut = max(ui.snapBeat(), a.punchIn + 0.25f); ui.arrPunchPush() }
             Btn("Punch", a.punchOn, Modifier.width(46.dp).height(26.dp), Pal.red) { a.punchOn = !a.punchOn; ui.arrPunchPush() }
+            Btn("Loop", a.loopOn, Modifier.width(42.dp).height(26.dp), Pal.orange) { a.loopOn = !a.loopOn; ui.arrLoopPush() }
+            Btn("Sel→Loop", false, Modifier.width(66.dp).height(26.dp), Pal.orange) { ui.arrLoopFromSel() }
+            Btn("◀M", false, Modifier.width(32.dp).height(26.dp), Pal.yellow) { ui.arrPrevCue() }
+            Btn("+M", false, Modifier.width(32.dp).height(26.dp), Pal.yellow) { ui.arrAddCue() }
+            Btn("M▶", false, Modifier.width(32.dp).height(26.dp), Pal.yellow) { ui.arrNextCue() }
             Btn("◀| Arr", ui.arrTakenMask != 0L, Modifier.width(58.dp).height(26.dp), Pal.orange) { ui.arrBackToArrangement() }
             Btn("−", false, Modifier.width(26.dp).height(26.dp)) { a.zoom = (a.zoom / 1.3f).coerceAtLeast(4f) }
             Btn("+", false, Modifier.width(26.dp).height(26.dp)) { a.zoom = (a.zoom * 1.3f).coerceAtMost(120f) }
@@ -131,6 +137,7 @@ fun ArrangeView(ui: UiState) {
                 // плейхед
                 Canvas(Modifier.width(totalW).fillMaxHeight()) {
                     ui.tick; val x = ui.snap[0] * a.zoom * dens.density
+                    if (a.loopOn && a.loopE > a.loopS) drawRect(Pal.orange.copy(alpha = 0.07f), Offset(a.loopS * a.zoom * dens.density, 0f), Size((a.loopE - a.loopS) * a.zoom * dens.density, size.height))
                     drawLine(Pal.red, Offset(x, 0f), Offset(x, size.height), 2f)
                 }
             }
@@ -207,43 +214,88 @@ private fun UiState.dropTarget(vis: List<TrackUi>, from: TrackUi, p: Place, dyPx
 
 fun UiState.snapBeat(): Float = snap[0].let { b -> if (arr.snap > 0f) (b / arr.snap).roundToInt() * arr.snap else b }
 
+private val rulerPaint = android.graphics.Paint().apply { isAntiAlias = true }
+/** Позиция в долях -> «такт.доля.шестнадцатая» (4/4), отсчёт с 1.1.1 */
+internal fun fmtBBS(b: Float): String {
+    val bb = max(0f, b) + 1e-4f
+    return "${kotlin.math.floor(bb / 4f).toInt() + 1}.${kotlin.math.floor(bb % 4f).toInt() + 1}.${kotlin.math.floor((bb % 1f) * 4f).toInt() + 1}"
+}
+internal fun fmtSec(b: Float, bpm: Float): String = String.format(java.util.Locale.US, "%.2f sec", max(0f, b) * 60f / max(1f, bpm))
+
 @Composable
 private fun Ruler(ui: UiState, totalW: androidx.compose.ui.unit.Dp) {
     val a = ui.arr; val dens = LocalDensity.current
     var cueMenu by remember { mutableStateOf<Cue?>(null) }
+    var loopDrag by remember { mutableStateOf(false) }
+    var loopAnchor by remember { mutableFloatStateOf(0f) }
     fun hitCue(x: Float): Cue? = a.cues.firstOrNull { kotlin.math.abs(it.beat * a.zoom * dens.density - x) < 14f * dens.density }
-    Canvas(Modifier.width(totalW).height(RULER).background(Pal.panel)
-        .mouseButtons(onSecondary = { o -> cueMenu = hitCue(o.x) })
+    fun inLoopRow(y: Float) = y > (RULER.value - 10f) * dens.density
+    fun snapB(x: Float): Float { val g = if (a.snap > 0f && a.snap < 1f) a.snap else if (a.snap >= 1f) a.snap else 0.25f; return max(0f, ((x / dens.density / a.zoom) / g).roundToInt() * g) }
+    Box(Modifier.width(totalW).height(RULER)) {
+    Canvas(Modifier.fillMaxSize().background(Pal.panel)
+        .mouseButtons(onSecondary = { o -> if (inLoopRow(o.y)) { a.loopOn = !a.loopOn; ui.arrLoopPush() } else { cueMenu = hitCue(o.x) } })
         .pointerInput(a.zoom) {
-            detectTapGestures(onTap = { o -> val c = hitCue(o.x); if (c != null) ui.arrSeek(c.beat) else ui.arrSeek(o.x / dens.density / a.zoom) },
-                onLongPress = { o -> cueMenu = hitCue(o.x) },
-                onDoubleTap = { o -> val b = (o.x / dens.density / a.zoom).let { x -> if (a.snap > 0f) (x / a.snap).roundToInt() * a.snap else x }
-                    if (hitCue(o.x) == null) { a.cues.add(Cue(max(0f, b), "Cue ${a.cues.size + 1}")) } })
+            detectTapGestures(onTap = { o ->
+                    if (inLoopRow(o.y)) { if (a.loopE > a.loopS) { a.loopOn = !a.loopOn; ui.arrLoopPush() } }
+                    else { val c = hitCue(o.x); if (c != null) ui.arrSeek(c.beat) else ui.arrSeek(o.x / dens.density / a.zoom) } },
+                onLongPress = { o -> if (!inLoopRow(o.y)) cueMenu = hitCue(o.x) },
+                onDoubleTap = { o -> if (!inLoopRow(o.y)) { val b = (o.x / dens.density / a.zoom).let { x -> if (a.snap > 0f) (x / a.snap).roundToInt() * a.snap else x }
+                    if (hitCue(o.x) == null) { a.cues.add(Cue(max(0f, b), "Cue ${a.cues.size + 1}")) } } })
         }
         .pointerInput(a.zoom) {
-            detectDragGestures(onDragStart = { o -> val b = o.x / dens.density / a.zoom; a.selStart = b; a.selEnd = b }) { ch, _ ->
-                ch.consume(); val b = ch.position.x / dens.density / a.zoom
-                if (b >= a.selStart) a.selEnd = b else { a.selEnd = a.selStart; a.selStart = b }
+            detectDragGestures(onDragStart = { o ->
+                    if (inLoopRow(o.y)) { loopDrag = true; loopAnchor = snapB(o.x); a.loopS = loopAnchor; a.loopE = loopAnchor + 0.25f }
+                    else { loopDrag = false; val b = o.x / dens.density / a.zoom; a.selStart = b; a.selEnd = b } },
+                onDragEnd = { if (loopDrag) { loopDrag = false; a.loopOn = true; ui.arrLoopPush() } },
+                onDragCancel = { loopDrag = false }) { ch, _ ->
+                ch.consume()
+                if (loopDrag) { val b = snapB(ch.position.x); a.loopS = min(loopAnchor, b); a.loopE = max(max(loopAnchor, b), a.loopS + 0.25f); a.loopOn = true }
+                else { val b = ch.position.x / dens.density / a.zoom
+                    if (b >= a.selStart) a.selEnd = b else { a.selEnd = a.selStart; a.selStart = b } }
             }
         }) {
-        val ppb = a.zoom * dens.density; val beats = (size.width / ppb).toInt() + 1
-        drawRect(Pal.orange.copy(alpha = 0.18f), Offset(a.selStart * ppb, 0f), Size((a.selEnd - a.selStart) * ppb, size.height))
-        if (a.punchOn) { drawRect(Pal.red.copy(alpha = 0.22f), Offset(a.punchIn * ppb, 0f), Size((a.punchOut - a.punchIn) * ppb, size.height))
-            drawLine(Pal.red, Offset(a.punchIn * ppb, 0f), Offset(a.punchIn * ppb, size.height), 3f); drawLine(Pal.red, Offset(a.punchOut * ppb, 0f), Offset(a.punchOut * ppb, size.height), 3f) }
-        for (b in 0..beats) { val x = b * ppb; val bar = b % 4 == 0
-            drawLine(if (bar) Pal.orange else Pal.line, Offset(x, if (bar) 4f else size.height * 0.6f), Offset(x, size.height), 1f) }
-        for (c in a.cues) { val x = c.beat * ppb; val fl = Path(); fl.moveTo(x, 0f); fl.lineTo(x + 9f * dens.density, 4f * dens.density); fl.lineTo(x, 8f * dens.density); fl.close()
-            drawLine(Pal.yellow, Offset(x, 0f), Offset(x, size.height), 2f); drawPath(fl, Pal.yellow) }
+        val d = dens.density; val ppb = a.zoom * d; val beats = size.width / ppb; val h = size.height; val loopY = h - 9f * d
+        drawRect(Pal.orange.copy(alpha = 0.18f), Offset(a.selStart * ppb, 0f), Size((a.selEnd - a.selStart) * ppb, loopY))
+        if (a.punchOn) { drawRect(Pal.red.copy(alpha = 0.22f), Offset(a.punchIn * ppb, 0f), Size((a.punchOut - a.punchIn) * ppb, loopY))
+            drawLine(Pal.red, Offset(a.punchIn * ppb, 0f), Offset(a.punchIn * ppb, h), 3f); drawLine(Pal.red, Offset(a.punchOut * ppb, 0f), Offset(a.punchOut * ppb, h), 3f) }
+        // сетка: шестнадцатые (если хватает места), доли, такты
+        var i = 0
+        while (i * 0.25f <= beats) {
+            val bar = i % 16 == 0; val bt = i % 4 == 0
+            if (bar || bt || ppb / 4f >= 7f * d) {
+                val x = i * 0.25f * ppb
+                drawLine(if (bar) Pal.orange else Pal.line, Offset(x, if (bar) 14f * d else if (bt) 28f * d else 32f * d), Offset(x, loopY), 1f)
+            }
+            i++
+        }
+        // подписи: такт.доля.16-я и время; шаг подписей зависит от масштаба
+        var unit = 64f
+        for (u in floatArrayOf(0.25f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f)) { unit = u; if (u * ppb >= 66f * d) break }
+        val tc = drawContext.canvas.nativeCanvas
+        var k = 0
+        while (k * unit <= beats) {
+            val b = k * unit; val x = b * ppb + 3f * d
+            rulerPaint.color = android.graphics.Color.argb(235, 235, 235, 235); rulerPaint.textSize = 10f * d
+            tc.drawText(fmtBBS(b), x, 14f * d + 10f * d, rulerPaint)
+            rulerPaint.color = android.graphics.Color.argb(190, 150, 150, 150); rulerPaint.textSize = 8.5f * d
+            tc.drawText(fmtSec(b, ui.bpm), x, 14f * d + 20f * d, rulerPaint)
+            k++
+        }
+        // полоса Loop Selection
+        drawRect(Color.Black.copy(alpha = 0.28f), Offset(0f, loopY), Size(size.width, 9f * d))
+        if (a.loopE > a.loopS) {
+            val lx = a.loopS * ppb; val lw = (a.loopE - a.loopS) * ppb; val lc = if (a.loopOn) Pal.orange else Pal.dim
+            drawRect(lc.copy(alpha = if (a.loopOn) 0.9f else 0.5f), Offset(lx, loopY + 1f * d), Size(lw, 7f * d))
+            drawRect(Color.Black.copy(alpha = 0.45f), Offset(lx, loopY + 1f * d), Size(3f * d, 7f * d)); drawRect(Color.Black.copy(alpha = 0.45f), Offset(lx + lw - 3f * d, loopY + 1f * d), Size(3f * d, 7f * d))
+        }
+        for (c in a.cues) { val x = c.beat * ppb; val fl = Path(); fl.moveTo(x, 0f); fl.lineTo(x + 9f * d, 4f * d); fl.lineTo(x, 8f * d); fl.close()
+            drawLine(Pal.yellow, Offset(x, 0f), Offset(x, h), 2f); drawPath(fl, Pal.yellow) }
     }
-    for (c in a.cues) Text(c.name, color = Pal.yellow, fontSize = 8.sp, maxLines = 1, modifier = Modifier.offset(x = (c.beat * a.zoom + 11).dp, y = (-RULER + 9.dp)))
+    for (c in a.cues) Text(c.name, color = Pal.yellow, fontSize = 8.sp, maxLines = 1, modifier = Modifier.offset(x = (c.beat * a.zoom + 11).dp, y = 0.dp))
     cueMenu?.let { c -> androidx.compose.material3.DropdownMenu(expanded = true, onDismissRequest = { cueMenu = null }, offset = androidx.compose.ui.unit.DpOffset((c.beat * a.zoom).dp, 0.dp)) {
         for (n in cuePresets) androidx.compose.material3.DropdownMenuItem(text = { Text(n, fontSize = 12.sp) }, onClick = { c.name = n; cueMenu = null })
         androidx.compose.material3.DropdownMenuItem(text = { Text("Delete", fontSize = 12.sp, color = Pal.red) }, onClick = { a.cues.remove(c); cueMenu = null })
     } }
-    // номера тактов поверх линейки
-    Box(Modifier.width(totalW).height(0.dp)) {
-        val bars = (a.end() / 4).toInt() + 1
-        for (i in 0 until bars) Text("${i + 1}", color = Pal.dim, fontSize = 9.sp, modifier = Modifier.offset(x = (i * 4 * a.zoom + 2).dp, y = (-RULER + 1.dp)))
     }
 }
 
