@@ -206,7 +206,7 @@ fun PctKnob(label: String, v: Float, color: androidx.compose.ui.graphics.Color, 
 fun DlyBox(ui: UiState, t: TrackUi, modifier: Modifier = Modifier) {
     val d = t.delayMs
     Box(modifier.clip(RoundedCornerShape(2.dp)).background(if (d != 0f) Pal.orange.copy(alpha = 0.85f) else Pal.btn)
-        .pointerInput(t.id) { androidx.compose.foundation.gestures.detectTapGestures(onDoubleTap = { ui.setTrack(t, Native.T_DELAY, 0f) }) }
+        .pointerInput(t.id) { detectTapGestures(onDoubleTap = { ui.setTrack(t, Native.T_DELAY, 0f) }) }
         .pointerInput(t.id) {
             var acc = 0f
             detectHorizontalDragGestures(onDragStart = { acc = t.delayMs }) { ch, dx ->
