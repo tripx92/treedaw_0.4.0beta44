@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -83,6 +85,14 @@ class HudState {
     // расширенные настройки TEL (сохраняются в тех же SharedPreferences)
     private val _smooth = mutableIntStateOf(1); private val _range = mutableIntStateOf(1); private val _fill = mutableStateOf(true)
     private val _sgPal = mutableIntStateOf(1); private val _sgFloor = mutableIntStateOf(0); private val _decay = mutableIntStateOf(2); private val _lufsTgt = mutableIntStateOf(0)
+    private val _vecZoom = mutableIntStateOf(0); private val _vecSize = mutableIntStateOf(1); private val _scopeGain = mutableIntStateOf(0); private val _vuRef = mutableIntStateOf(0); private val _tunMode = mutableIntStateOf(0); private val _tunSpeed = mutableIntStateOf(1)
+    var vecZoom: Int get() = _vecZoom.intValue; set(v) { _vecZoom.intValue = v; putI("vecZoom", v) }
+    var vecSize: Int get() = _vecSize.intValue; set(v) { _vecSize.intValue = v; putI("vecSize", v) }
+    var scopeGain: Int get() = _scopeGain.intValue; set(v) { _scopeGain.intValue = v; putI("scopeGain", v) }
+    var vuRef: Int get() = _vuRef.intValue; set(v) { _vuRef.intValue = v; putI("vuRef", v) }
+    var tunMode: Int get() = _tunMode.intValue; set(v) { _tunMode.intValue = v; putI("tunMode", v) }
+    var tunSpeed: Int get() = _tunSpeed.intValue; set(v) { _tunSpeed.intValue = v; putI("tunSpeed", v) }
+    val ptBuckets = Array(3) { ArrayList<Offset>(1024) }
     var smooth: Int get() = _smooth.intValue; set(v) { _smooth.intValue = v; putI("smooth", v) }          // 0 Fast, 1 Medium, 2 Slow
     var range: Int get() = _range.intValue; set(v) { _range.intValue = v; putI("range", v) }              // 0 60 dB, 1 90 dB, 2 120 dB
     var fill: Boolean get() = _fill.value; set(v) { _fill.value = v; putI("fill", if (v) 1 else 0) }
@@ -104,6 +114,7 @@ class HudState {
         _smooth.intValue = p.getInt("smooth", 1).coerceIn(0, 2); _range.intValue = p.getInt("range", 1).coerceIn(0, 2); _fill.value = p.getInt("fill", 1) != 0
         _sgPal.intValue = p.getInt("sgPal", 1).coerceIn(0, 2); _sgFloor.intValue = p.getInt("sgFloor", 0).coerceIn(0, 2); _decay.intValue = p.getInt("decay", 2).coerceIn(0, 2); _lufsTgt.intValue = p.getInt("lufsTgt", 0).coerceIn(0, 2)
         _scopeSrc.intValue = p.getInt("scopeSrc", -1); _followSel.value = p.getInt("followSel", 0) != 0; _fftIdx.intValue = p.getInt("fftIdx", 1).coerceIn(0, 3)
+        _vecZoom.intValue = p.getInt("vecZoom", 0).coerceIn(0, 2); _vecSize.intValue = p.getInt("vecSize", 1).coerceIn(0, 2); _scopeGain.intValue = p.getInt("scopeGain", 0).coerceIn(0, 2); _vuRef.intValue = p.getInt("vuRef", 0).coerceIn(0, 2); _tunMode.intValue = p.getInt("tunMode", 0).coerceIn(0, 2); _tunSpeed.intValue = p.getInt("tunSpeed", 1).coerceIn(0, 2)
         prefs = p
     }
     var recMode by mutableIntStateOf(0); var hasTarget by mutableStateOf(false)
@@ -122,7 +133,7 @@ class HudState {
         Native.metersStats(stats)
         val db = 0.5f * (stats[6] + stats[7]); vuDb = if (db > vuDb) db else max(db, vuDb - 1.5f)
         val needSpec = layout == 3 || full || layout != 1 || sel == HudMod.SPECTRUM || sel == HudMod.SPECTROGRAM
-        if (needSpec && frame % 2 == 0 && !freeze) { Native.metersSpectrum(spec, clearPeaks); clearPeaks = false; specText(); pushSg() }
+        if (needSpec && !freeze) { Native.metersSpectrum(spec, clearPeaks); clearPeaks = false; specText(); pushSg() }
         if (layout == 0 || (layout == 1 && sel == HudMod.SCOPE) || layout == 2 || (full && layout == 0)) Native.metersScope(scopeBuf, SC, 1024, periodsList[scopePeriods], scopeTrack, scopeInfo)
         if (layout == 0 || (layout == 1 && sel == HudMod.STEREO) || layout == 2) Native.metersVector(vx, vy, vb, VN, vecMode)
         waveN = Native.metersWave(wave, waveCols[waveSpeed]); if (waveMode == 1) Native.metersWaveSide(waveS, waveCols[waveSpeed])
@@ -157,8 +168,8 @@ fun HudPanel(ui: UiState) {
             HudModule(ui, h.sel, true, Modifier.fillMaxWidth().weight(1f))
         }
         3 -> Column(Modifier.fillMaxWidth().height(190.dp).background(Color.Black)) {
-            HudHeader(ui)
-            TunnelView(ui, Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) { detectTapGestures(onDoubleTap = { h.full = true }) })
+            HudHeader(ui); HudSettings(ui)
+            TunnelView(ui, Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(Unit) { detectTapGestures(onDoubleTap = { h.full = true }) })
         }
         else -> Column(Modifier.fillMaxWidth().height(230.dp).background(Color.Black)) {
             HudHeader(ui)
@@ -212,7 +223,11 @@ private fun HudSettings(ui: UiState) {
         Chooser(listOf("1K", "2K", "4K", "8K"), h.fftIdx, { h.fftIdx = it }, Modifier.weight(3f).fillMaxHeight(), Pal.btn)
     }
     Row(Modifier.fillMaxWidth().height(22.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        when (h.sel) {
+        if (h.layout == 3) {
+            Chooser(listOf("Wormhole", "Vortex", "Hyperspace"), h.tunMode, { h.tunMode = it }, Modifier.weight(4f).fillMaxHeight(), Pal.btn)
+            Chooser(listOf("Slow", "Normal", "Fast"), h.tunSpeed, { h.tunSpeed = it }, Modifier.weight(3f).fillMaxHeight(), Pal.btn)
+            Chooser(listOf("L+R", "M+S", "Bass"), h.specChannel, { h.specChannel = it }, Modifier.weight(2.5f).fillMaxHeight(), Pal.btn)
+        } else when (h.sel) {
             HudMod.SPECTRUM -> {
                 Chooser(listOf("L+R", "L", "R", "M", "S", "M+S"), h.specChannel, { h.specChannel = it }, Modifier.weight(3f).fillMaxHeight(), Pal.btn)
                 Chooser(listOf("0", "3", "4.5", "6 dB/oct"), h.slopeIdx, { h.slopeIdx = it }, Modifier.weight(3f).fillMaxHeight(), Pal.btn)
@@ -227,14 +242,15 @@ private fun HudSettings(ui: UiState) {
             HudMod.WAVE -> { Text("History", color = HPal.dim, fontSize = 10.sp, modifier = Modifier.padding(start = 4.dp))
                 Chooser(listOf("5 s", "10 s", "20 s"), h.waveSpeed, { h.waveSpeed = it }, Modifier.weight(3f).fillMaxHeight(), Pal.btn)
                 Chooser(listOf("3-Band Color", "Mid / Side"), h.waveMode, { h.waveMode = it }, Modifier.weight(4f).fillMaxHeight(), Pal.btn); Spacer(Modifier.weight(2f)) }
-            HudMod.STEREO -> { Chooser(listOf("Scaled", "Linear", "Lissajous"), h.vecMode, { h.vecMode = it }, Modifier.weight(4f).fillMaxHeight(), Pal.btn); Chooser(listOf("Decay Short", "Decay Med", "Decay Long"), h.decay, { h.decay = it }, Modifier.weight(4f).fillMaxHeight(), Pal.btn); Spacer(Modifier.weight(1f)) }
+            HudMod.STEREO -> { Chooser(listOf("Scaled", "Linear", "Lissajous"), h.vecMode, { h.vecMode = it }, Modifier.weight(3.5f).fillMaxHeight(), Pal.btn); Chooser(listOf("Short", "Med", "Long"), h.decay, { h.decay = it }, Modifier.weight(3f).fillMaxHeight(), Pal.btn); Chooser(listOf("1x", "2x", "4x"), h.vecZoom, { h.vecZoom = it }, Modifier.weight(2f).fillMaxHeight(), Pal.btn); Chooser(listOf("1px", "2px", "3px"), h.vecSize, { h.vecSize = it }, Modifier.weight(2f).fillMaxHeight(), Pal.btn) }
             HudMod.SCOPE -> { Btn("PITCH TRACK", h.scopeTrack, Modifier.weight(2f).fillMaxHeight()) { h.scopeTrack = !h.scopeTrack }
                 Chooser(listOf("1 per", "2 per", "4 per"), h.scopePeriods, { h.scopePeriods = it }, Modifier.weight(3f).fillMaxHeight(), Pal.btn)
                 val names = listOf("MST") + ui.tracks.map { it.name }; val cur = if (h.scopeSrc < 0) 0 else (ui.tracks.indexOfFirst { it.id == h.scopeSrc } + 1).coerceAtLeast(0)
                 Chooser(names, cur, { i -> h.scopeSrc = if (i == 0) -1 else ui.tracks[i - 1].id; h.followSel = false }, Modifier.weight(3.5f).fillMaxHeight(), Pal.btn)
-                Btn("Follow Sel", h.followSel, Modifier.weight(2.5f).fillMaxHeight(), Pal.blue) { h.followSel = !h.followSel } }
+                Chooser(listOf("1x", "2x", "4x"), h.scopeGain, { h.scopeGain = it }, Modifier.weight(2f).fillMaxHeight(), Pal.btn); Btn("Follow", h.followSel, Modifier.weight(2f).fillMaxHeight(), Pal.blue) { h.followSel = !h.followSel } }
             HudMod.LOUD -> { Btn("RESET", false, Modifier.weight(1.5f).fillMaxHeight()) { Native.analyzerReset() }; Chooser(listOf("-14 LUFS Streaming", "-9 LUFS Club", "-23 LUFS Broadcast"), h.lufsTgt, { h.lufsTgt = it }, Modifier.weight(6f).fillMaxHeight(), Pal.btn); Spacer(Modifier.weight(1f)) }
-            HudMod.SPECTROGRAM -> { Chooser(listOf("Thermal", "Cyan / HUD", "Greyscale"), h.sgPal, { h.sgPal = it }, Modifier.weight(4f).fillMaxHeight(), Pal.btn); Chooser(listOf("Floor -90", "Floor -70", "Floor -50"), h.sgFloor, { h.sgFloor = it }, Modifier.weight(4f).fillMaxHeight(), Pal.btn); Spacer(Modifier.weight(1f)) }
+            HudMod.SPECTROGRAM -> { Chooser(listOf("Thermal", "Cyan / HUD", "Greyscale"), h.sgPal, { h.sgPal = it }, Modifier.weight(3.5f).fillMaxHeight(), Pal.btn); Chooser(listOf("Floor -90", "Floor -70", "Floor -50"), h.sgFloor, { h.sgFloor = it }, Modifier.weight(3.5f).fillMaxHeight(), Pal.btn); Chooser(listOf("1K", "2K", "4K", "8K"), h.fftIdx, { h.fftIdx = it }, Modifier.weight(3f).fillMaxHeight(), Pal.btn) }
+            HudMod.VU -> { Text("0 VU =", color = HPal.dim, fontSize = 10.sp, modifier = Modifier.padding(start = 4.dp)); Chooser(listOf("-18 dBFS", "-14 dBFS", "-12 dBFS"), h.vuRef, { h.vuRef = it }, Modifier.weight(5f).fillMaxHeight(), Pal.btn); Spacer(Modifier.weight(3f)) }
             else -> Spacer(Modifier.weight(1f))
         }
     }
@@ -243,7 +259,7 @@ private fun HudSettings(ui: UiState) {
 @Composable
 private fun HudModule(ui: UiState, m: Int, detail: Boolean, modifier: Modifier) {
     val h = ui.hud
-    Box(modifier.background(Color(0xFF050505)).pointerInput(m, detail, h.full) { if (!h.full) detectTapGestures(onDoubleTap = { h.full = true }) }) {
+    Box(modifier.clipToBounds().background(Color(0xFF050505)).pointerInput(m, detail, h.full) { if (!h.full) detectTapGestures(onDoubleTap = { h.full = true }) }) {
         if (m == HudMod.LOUD) { TickScope(ui) { LoudView(ui, h, detail) }; return@Box }
         Canvas(Modifier.fillMaxSize().then(if (m == HudMod.SPECTRUM) Modifier.pointerInput(Unit) {
             detectTapGestures(onDoubleTap = { h.full = !h.full }, onTap = { p ->
@@ -413,7 +429,7 @@ private fun DrawScope.drawScope(h: HudState) {
     val w = size.width; val ht = size.height; val n = h.SC
     drawLine(HPal.line, Offset(0f, ht / 2), Offset(w, ht / 2), 1f)
     val pl = h.pth(6); val pr = h.pth(7)
-    for (i in 0 until n) { val x = w * i / (n - 1f); val yl = ht / 2 - h.scopeBuf[i] * ht * 0.45f; val yr = ht / 2 - h.scopeBuf[n + i] * ht * 0.45f
+    for (i in 0 until n) { val x = w * i / (n - 1f); val g = (1 shl h.scopeGain).toFloat(); val yl = ht / 2 - (h.scopeBuf[i] * g).coerceIn(-1f, 1f) * ht * 0.45f; val yr = ht / 2 - (h.scopeBuf[n + i] * g).coerceIn(-1f, 1f) * ht * 0.45f
         if (i == 0) { pl.moveTo(x, yl); pr.moveTo(x, yr) } else { pl.lineTo(x, yl); pr.lineTo(x, yr) } }
     drawPath(pl, HPal.orange, style = Stroke(1.5f)); drawPath(pr, HPal.green.copy(alpha = 0.7f), style = Stroke(1f))
 }
@@ -423,10 +439,14 @@ private fun DrawScope.drawStereo(h: HudState, detail: Boolean) {
     val bar = if (detail) 10f else 0f
     val cx = size.width / 2; val cy = (size.height - bar) / 2; val rad = min(cx, cy) * 0.92f
     drawCircle(HPal.line, rad, Offset(cx, cy), style = Stroke(1f)); drawLine(HPal.line, Offset(cx, cy - rad), Offset(cx, cy + rad), 1f); drawLine(HPal.line, Offset(cx - rad, cy), Offset(cx + rad, cy), 1f)
+    val zm = (1 shl h.vecZoom).toFloat(); val sw = (h.vecSize + 1.5f)
+    for (b in 0..2) h.ptBuckets[b].clear()
     for (i in (h.VN - h.decayPts[h.decay]) until h.VN) {
-        val c = when (h.vb[i].toInt()) { 0 -> HPal.red; 1 -> HPal.green; else -> HPal.blue }
-        drawCircle(c.copy(alpha = if (h.decay == 2) 0.55f else 0.55f * (0.4f + 0.6f * (i - (h.VN - h.decayPts[h.decay])) / h.decayPts[h.decay])), 1.5f, Offset(cx + h.vx[i] * rad, cy - h.vy[i] * rad))
+        val b = h.vb[i].toInt().coerceIn(0, 2)
+        h.ptBuckets[b].add(Offset(cx + (h.vx[i] * zm).coerceIn(-1f, 1f) * rad, cy - (h.vy[i] * zm).coerceIn(-1f, 1f) * rad))
     }
+    val cols = arrayOf(HPal.red.copy(alpha = 0.72f), HPal.green.copy(alpha = 0.72f), HPal.blue.copy(alpha = 0.78f))
+    for (b in 0..2) if (h.ptBuckets[b].isNotEmpty()) drawPoints(h.ptBuckets[b], PointMode.Points, cols[b], strokeWidth = sw)
     if (detail) {   // корреляция -1..+1
         val y = size.height - bar / 2; val x0 = size.width * 0.1f; val x1 = size.width * 0.9f; val mid = (x0 + x1) / 2; val c = h.stats[8].coerceIn(-1f, 1f)
         drawLine(HPal.line, Offset(x0, y), Offset(x1, y), 2f); drawLine(HPal.dim, Offset(mid, y - 4f), Offset(mid, y + 4f), 1f)
@@ -439,7 +459,7 @@ private fun DrawScope.drawVu(h: HudState) {
     val cx = size.width / 2; val cy = size.height * 0.92f; val rad = min(cx * 0.95f, size.height * 0.85f)
     for (i in 0..10) { val a = Math.toRadians(225.0 - i * 13.5); val t = if (i >= 7) HPal.red else HPal.dim
         drawLine(t, Offset(cx + (rad * 0.85f * cos(a)).toFloat(), cy - (rad * 0.85f * sin(a)).toFloat()), Offset(cx + (rad * cos(a)).toFloat(), cy - (rad * sin(a)).toFloat()), 1.5f) }
-    val pos = ((h.vuDb + 3f + 38f) / 38f).coerceIn(0f, 1.1f)
+    val refOff = when (h.vuRef) { 1 -> -1f; 2 -> -3f; else -> 3f }; val pos = ((h.vuDb + refOff + 38f) / 38f).coerceIn(0f, 1.1f)
     val ang = Math.toRadians(225.0 - pos * 135.0)
     drawLine(HPal.yellow, Offset(cx, cy), Offset(cx + (rad * 0.95f * cos(ang)).toFloat(), cy - (rad * 0.95f * sin(ang)).toFloat()), 2.5f)
     drawCircle(HPal.panel2, 4f, Offset(cx, cy))
