@@ -14,6 +14,7 @@
 - Desktop Audio: выбор устройства вывода/ввода (`ma_context_get_devices`), размера буфера 128-2048 и частоты 44.1/48 кГц (диалог по тапу на CPU); выбор хранится в SharedPreferences("treedaw_audio") по именам устройств. JNI: `Native.getAudioDevices()`, `Native.setAudioConfig(pb, cap, rate, frames)`. Движок остаётся 48 кГц, при 44.1 кГц вывод и вход ресемплируются (`DeviceRate.h`, кубическая интерполяция; тест `test_device_rate`).
 - Desktop: на широких окнах интерфейс масштабируется (до 1.5x при ширине > 1500 dp) и колонки дорожек в Session шире (до 200 dp), серая зона справа исчезает.
 - Desktop: горячие клавиши в духе Live (`Shortcuts.kt`): Ctrl+D дубликат, Ctrl+E разрез по маркеру, Ctrl+C/V блоки Arrangement, Ctrl+T / Ctrl+Shift+T новая audio / MIDI дорожка, Ctrl+G группа, Ctrl+S сохранить, Ctrl+Alt+B браузер, Ctrl+/-: зум таймлайна, Tab: Session/Arrangement, Shift+Tab: Detail, Delete, Enter: запуск слота, стрелки: выбор слота, B: карандаш. Drag & drop файлов и папок из проводника ОС в окно (Smart Load / видео-дорожка / открыть папку в Browser).
+- Макро: имена макро-ручек M1..M4 (правятся прямо в карточке модулятора типа Macro) и Macro Variations: 8 снимков значений макро на дорожку (Store / тап / Clear), всё сохраняется в сессии (`macroNames`, `macroSnaps`), старые сессии открываются как раньше.
 - Имена файлов: `TunnelUi.kt` -> `TunnelVisualizer.kt` (`HudFullscreenOverlay`), `Resample.h` -> `Resampler.h`.
 - В BAR одиночный тап по модулю открывает его (ONE); TUNNEL - двойной тап / Esc / Back / ✕.
 
