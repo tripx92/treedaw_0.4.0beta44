@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.4.0-beta44 (Desktop: стабилизация, единый снимок)
+- **Arrangement: Loop Selection** - полоса петли внизу линейки (протяжка создаёт петлю, клик / ПКМ включает и выключает), кнопки `Loop` и `Sel→Loop`, Ctrl+L = петля из выделения. Движок: `OP_ARR_LOOP` (границы кратны 1/4 доли, при достижении конца playhead возвращается на начало и блоки перезапускаются; офлайн-экспорт петлю игнорирует). Сохраняется в сессии (`loop`). Тест `test_arr_loop`.
+- **Линейка Arrangement**: подписи `такт.доля.16-я` (1.1.1) и время (`0.00 sec`) с адаптивным шагом по масштабу, сетка 1/16, доли и такты.
+- **Маркеры**: кнопки `◀M` / `+M` / `M▶` (предыдущий / добавить на позиции playhead / следующий), имена маркеров в верхнем ряду линейки.
+- Тесты `test_fx_stage3` и `test_vocal_strip` приведены к `FX_COUNT = 24` (EQ Eight).
+- Базой стал репозиторий `tripx92/treedaw_0.4.0beta44` (Eq8, drag-and-drop слотов Session, новые блоки Arrangement, правки Windows-сборки); файл `build-apk.yml` в репозитории отсутствует и в скрипт не входит.
 - Фикс SIGSEGV в `mdaw::Engine::process` (hs_err_pid937.log): `AudioIO` (desktop) закрывает устройство miniaudio в деструкторе - раньше глобальный `gEngine` удалялся при выходе, пока колбэк ещё мог вызвать `process()`; колбэк берёт указатель на движок один раз и молчит при `!running`; `Engine::process` выходит при `!out || frames <= 0`.
 - Desktop: `Dispatchers.Main` = Swing EDT через `compat/DesktopMainDispatcher.kt` + `META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory` (без `setMain` и `kotlinx-coroutines-test`). В `desktop-app/build.gradle.kts` добавлена запасная задача `run` (JavaExec), если плагин Compose её не создал.
 - Десктопный `PlatformDialog.kt` переименован в `DesktopDialog.kt`: `kotlin.exclude(".../PlatformDialog.kt")` (Android-версия) больше не прячет `wideDialogProperties()`.
