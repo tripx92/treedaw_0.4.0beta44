@@ -3,6 +3,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import kotlin.math.roundToInt
 import androidx.compose.foundation.gestures.detectDragGestures
 import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.detectDragGestures
+import kotlin.math.roundToInt
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
