@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,7 +37,7 @@ import kotlin.math.min
 
 @Composable
 fun Btn(text: String, on: Boolean, modifier: Modifier = Modifier, onColor: Color = Pal.orange, offColor: Color = Pal.btn, onClick: () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(2.dp)).background(if (on) onColor else offColor).clickable { if (Help.on && text != "?") Help.show(Help.describe(text)) else onClick() }, contentAlignment = Alignment.Center) {
+    Box(modifier.pointerHoverIcon(Cursors.hand).clip(RoundedCornerShape(2.dp)).background(if (on) onColor else offColor).clickable { if (Help.on && text != "?") Help.show(Help.describe(text)) else onClick() }, contentAlignment = Alignment.Center) {
         Text(text, fontSize = 10.sp, color = if (on) Color.Black else Pal.text, maxLines = 1, overflow = TextOverflow.Clip)
     }
 }
@@ -56,10 +57,21 @@ fun Chooser(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
 
 @Composable
 fun HSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, color: Color = Pal.orange, bipolar: Boolean = false, default: Float? = null) {
-    val cur by rememberUpdatedState(onChange)
+    val cur by rememberUpdatedState(onChange); val cv by rememberUpdatedState(value)
     Canvas(
-        modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { default?.let { d -> cur(d) } }, onTap = { cur((it.x / size.width).coerceIn(0f, 1f)) }) }
-            .pointerInput(Unit) { detectDragGestures(onDragStart = { cur((it.x / size.width).coerceIn(0f, 1f)) }) { ch, _ -> ch.consume(); cur((ch.position.x / size.width).coerceIn(0f, 1f)) } }
+        modifier.mouseButtons(
+            onSecondary = { default?.let { d -> cur(d) } },
+            onWheel = { dy, _ -> cur((cv - dy * (if (MouseMods.shift) 0.002f else 0.01f)).coerceIn(0f, 1f)); true },
+            hover = { _, _ -> Cursors.hand })
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { default?.let { d -> cur(d) } }, onLongPress = { default?.let { d -> cur(d) } }, onTap = { cur((it.x / size.width).coerceIn(0f, 1f)) }) }
+            .pointerInput(Unit) {
+                var base = 0f
+                detectDragGestures(onDragStart = { base = if (MouseMods.shift) cv else (it.x / size.width).coerceIn(0f, 1f); if (!MouseMods.shift) cur(base) }) { ch, d ->
+                    ch.consume()
+                    if (MouseMods.shift) { base = (base + d.x / size.width / 7f).coerceIn(0f, 1f); cur(base) }   // Shift: точная настройка (÷7)
+                    else cur((ch.position.x / size.width).coerceIn(0f, 1f))
+                }
+            }
     ) {
         val v = value.coerceIn(0f, 1f)
         drawRect(Pal.panel2, size = size)
@@ -134,10 +146,21 @@ fun meterPos(lin: Float): Float = ((20f * log10(max(lin, 1e-5f)) + 60f) / 66f).c
 
 @Composable
 fun VFader(value: Float, onChange: (Float) -> Unit, ui: UiState, meterIdx: Int, modifier: Modifier = Modifier, color: Color = Pal.text) {
-    val cur by rememberUpdatedState(onChange)
+    val cur by rememberUpdatedState(onChange); val cv by rememberUpdatedState(value)
     Canvas(
-        modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { cur(0.85f) }, onTap = { cur((1f - it.y / size.height).coerceIn(0f, 1f)) }) }
-            .pointerInput(Unit) { detectDragGestures(onDragStart = { cur((1f - it.y / size.height).coerceIn(0f, 1f)) }) { ch, _ -> ch.consume(); cur((1f - ch.position.y / size.height).coerceIn(0f, 1f)) } }
+        modifier.mouseButtons(
+            onSecondary = { cur(0.85f) },   // ПКМ: 0 dB
+            onWheel = { dy, _ -> cur((cv - dy * (if (MouseMods.shift) 0.002f else 0.01f)).coerceIn(0f, 1f)); true },
+            hover = { _, _ -> Cursors.hand })
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { cur(0.85f) }, onLongPress = { cur(0.85f) }, onTap = { cur((1f - it.y / size.height).coerceIn(0f, 1f)) }) }
+            .pointerInput(Unit) {
+                var base = 0f
+                detectDragGestures(onDragStart = { base = if (MouseMods.shift) cv else (1f - it.y / size.height).coerceIn(0f, 1f); if (!MouseMods.shift) cur(base) }) { ch, d ->
+                    ch.consume()
+                    if (MouseMods.shift) { base = (base - d.y / size.height / 7f).coerceIn(0f, 1f); cur(base) }   // Shift: точная настройка (÷7)
+                    else cur((1f - ch.position.y / size.height).coerceIn(0f, 1f))
+                }
+            }
     ) {
         ui.tick  // перерисовка при каждом опросе (без рекомпозиции)
         val w = size.width; val h = size.height; val mw = w * 0.22f

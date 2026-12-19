@@ -54,6 +54,10 @@ class HudState {
     var waveMode: Int get() = _waveMode.intValue; set(v) { _waveMode.intValue = v; putI("waveMode", v) }
     var peakText by mutableStateOf("-- Hz")
     var vuDb by mutableFloatStateOf(-60f)
+    // кэш объектов рисования: ни Path, ни палитра не создаются заново на каждый кадр
+    private val paths = Array(8) { Path() }
+    fun pth(i: Int): Path { val p = paths[i]; p.reset(); return p }
+    val sgLut = Array(32) { Color.Black }; var sgLutPal = -1
     // настройки (в интерфейсе)
     // основные настройки сохраняются в SharedPreferences("treedaw_hud") сразу при изменении и восстанавливаются в init(ctx)
     private var prefs: android.content.SharedPreferences? = null
@@ -142,7 +146,7 @@ private fun fmtL(v: Float) = if (v <= -100f) "-inf" else String.format("%.1f", v
 @Composable
 fun HudPanel(ui: UiState) {
     if (!ui.hudOpen) return
-    val h = ui.hud; ui.tick
+    val h = ui.hud   // без ui.tick: перерисовку делают сами холсты (Canvas) и подписи в TickScope, дерево UI не пересобирается
     when (h.layout) {
         0 -> Row(Modifier.fillMaxWidth().height(66.dp).background(Color.Black), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
             for (i in HudMod.bar.indices) { val m = HudMod.bar[i]
@@ -238,9 +242,9 @@ private fun HudSettings(ui: UiState) {
 
 @Composable
 private fun HudModule(ui: UiState, m: Int, detail: Boolean, modifier: Modifier) {
-    val h = ui.hud; ui.tick
+    val h = ui.hud
     Box(modifier.background(Color(0xFF050505)).pointerInput(m, detail, h.full) { if (!h.full) detectTapGestures(onDoubleTap = { h.full = true }) }) {
-        if (m == HudMod.LOUD) { LoudView(h, detail); return@Box }
+        if (m == HudMod.LOUD) { TickScope(ui) { LoudView(ui, h, detail) }; return@Box }
         Canvas(Modifier.fillMaxSize().then(if (m == HudMod.SPECTRUM) Modifier.pointerInput(Unit) {
             detectTapGestures(onDoubleTap = { h.full = !h.full }, onTap = { p ->
                 if (h.touchHz > 0f && abs(ln(h.touchHz / 20.0) / ln(1000.0) * size.width - p.x) < 14f) { h.touchHz = 0f }
@@ -257,19 +261,25 @@ private fun HudModule(ui: UiState, m: Int, detail: Boolean, modifier: Modifier) 
                 HudMod.VU -> drawVu(h)
             }
         }
+        TickScope(ui) {
         if (m == HudMod.SPECTRUM) Text(h.peakText, color = Color.White, fontSize = 11.sp, maxLines = 1, modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp))
         if (m == HudMod.SCOPE && detail) Text(if (h.scopeInfo[0] > 0f) String.format("%.1f Hz  %s   %.1f ms", h.scopeInfo[0], h.noteOf(h.scopeInfo[0]), h.scopeInfo[1] * 1000f) else String.format("no pitch   %.1f ms", h.scopeInfo[1] * 1000f),
             color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp))
         if (m == HudMod.STEREO && detail) Text(String.format("corr %+.2f   bal %+.0f%%   width %.0f%%", h.stats[8], h.stats[9] * 100f, h.stats[10] * 100f), color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp))
         if (detail) Text(HudMod.names[m], color = HPal.dim, fontSize = 9.sp, modifier = Modifier.align(Alignment.BottomStart).padding(start = 3.dp))
+        }
     }
 }
 
+/** Граница рекомпозиции: читает ui.tick только здесь, поэтому каждые 33 мс пересобираются лишь подписи, а не весь HUD / микшер / сетка клипов. */
+@Composable
+private fun BoxScope.TickScope(ui: UiState, content: @Composable BoxScope.() -> Unit) { ui.tick; content() }
+
 /** Громкость: в полосе — пик-метры и число momentary; в детальном виде — все показания. */
 @Composable
-private fun BoxScope.LoudView(h: HudState, detail: Boolean) {
+private fun BoxScope.LoudView(ui: UiState, h: HudState, detail: Boolean) {
     val s = h.stats
-    Canvas(Modifier.fillMaxSize()) { drawLevels(s, detail) }
+    Canvas(Modifier.fillMaxSize()) { ui.tick; drawLevels(s, detail) }
     if (!detail) {
         Text(fmtL(s[0]) + "LUFS", color = if (s[3] > -1f || s[2] > h.lufsTargets[h.lufsTgt] + 1f) HPal.red else Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.Center).background(Color(0xFF2A2A2A)).padding(horizontal = 3.dp))
     } else {
@@ -321,21 +331,21 @@ private fun DrawScope.drawSpectrum(h: HudState, detail: Boolean) {
     for (db in dbMarks) drawLine(HPal.line.copy(alpha = 0.4f), Offset(0f, yOf(db.toFloat())), Offset(w, yOf(db.toFloat())), 1f)
     val fMarks = doubleArrayOf(50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0)
     for (f in fMarks) { val xx = (ln(f / 20.0) / ln(1000.0) * w).toFloat(); drawLine(HPal.line.copy(alpha = if (f == 100.0 || f == 1000.0 || f == 10000.0) 1f else 0.45f), Offset(xx, 0f), Offset(xx, ht), 1f) }
-    val fill = Path(); val line = Path(); val hold = Path()
+    val fill = h.pth(0); val line = h.pth(1); val hold = h.pth(2)
     fill.moveTo(0f, ht)
     for (i in 0 until n) { val x = (i + 0.5f) / n * w; val y = yOf(s[i]); fill.lineTo(x, y); if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
         val yp = yOf(s[n + i]); if (i == 0) hold.moveTo(x, yp) else hold.lineTo(x, yp) }
     fill.lineTo(w, ht); fill.close()
     if (h.fill) drawPath(fill, HPal.orange.copy(alpha = 0.18f)); drawPath(hold, Color.White.copy(alpha = 0.35f), style = Stroke(1f)); drawPath(line, HPal.orange, style = Stroke(1.5f))
     if (h.specChannel == 5) {   // M + S: вторая кривая (Side) другим цветом, полупрозрачная
-        val sf = Path(); val sl = Path(); sf.moveTo(0f, ht)
+        val sf = h.pth(3); val sl = h.pth(4); sf.moveTo(0f, ht)
         for (i in 0 until n) { val x = (i + 0.5f) / n * w; val y = yOf(s[3 * n + 5 + i]); sf.lineTo(x, y); if (i == 0) sl.moveTo(x, y) else sl.lineTo(x, y) }
         sf.lineTo(w, ht); sf.close(); drawPath(sf, SIDE_COLOR.copy(alpha = 0.16f)); drawPath(sl, SIDE_COLOR.copy(alpha = 0.9f), style = Stroke(1.5f))
         if (detail) { label("MID", 6f, 12f, HPal.orange); label("SIDE", 40f, 12f, SIDE_COLOR) }
     }
     if (s[3 * n + 4] > 0.5f) {   // целевая кривая: форма из файла/снимка, сдвинута к среднему уровню текущего спектра
         var m = 0f; var c = 0; for (i in 0 until n) if (s[i] > -100f) { m += s[i]; c++ }; val off = if (c > 0) m / c else -40f
-        val tp = Path(); for (i in 0 until n) { val x = (i + 0.5f) / n * w; val y = yOf(s[2 * n + i] + off); if (i == 0) tp.moveTo(x, y) else tp.lineTo(x, y) }
+        val tp = h.pth(5); for (i in 0 until n) { val x = (i + 0.5f) / n * w; val y = yOf(s[2 * n + i] + off); if (i == 0) tp.moveTo(x, y) else tp.lineTo(x, y) }
         drawPath(tp, HPal.yellow, style = Stroke(1.5f))
     }
     if (h.touchHz > 0f) {   // тап по графику: частота, нота и уровень в точке касания
@@ -349,15 +359,26 @@ private fun DrawScope.drawSpectrum(h: HudState, detail: Boolean) {
     }
 }
 
+private fun sgColor(pal: Int, v: Float): Color = when (pal) {
+    0 -> Color(v.coerceIn(0f, 1f).let { (it * 2f).coerceIn(0f, 1f) }, ((v - 0.4f) * 1.8f).coerceIn(0f, 1f), ((v - 0.8f) * 5f).coerceIn(0f, 1f), 1f)   // Thermal: чёрный - красный - жёлтый - белый
+    2 -> Color(v, v, v, 1f)
+    else -> if (v < 0.5f) Color(0f, v * 1.6f, v * 2f, 1f) else Color(((v - 0.5f) * 2f).coerceIn(0f, 1f), (0.8f + (v - 0.5f) * 0.4f).coerceIn(0f, 1f), (1f - (v - 0.5f)).coerceIn(0f, 1f), 1f)
+}
+
+/** Спектрограмма: 32 уровня яркости (таблица цветов строится при смене палитры), соседние ячейки одного уровня в столбце рисуются одним прямоугольником. */
 private fun DrawScope.drawSpectrogram(h: HudState) {
-    val cw = size.width / h.SG_COLS; val rh = size.height / h.SG_ROWS
-    for (c in 0 until h.SG_COLS) { val col = h.sgColumn(c)
-        for (r in 0 until h.SG_ROWS) { val v = col[r]; if (v < 0.08f) continue
-            val color = when (h.sgPal) {
-                0 -> Color(v.coerceIn(0f, 1f).let { (it * 2f).coerceIn(0f, 1f) }, ((v - 0.4f) * 1.8f).coerceIn(0f, 1f), ((v - 0.8f) * 5f).coerceIn(0f, 1f), 1f)   // Thermal: чёрный - красный - жёлтый - белый
-                2 -> Color(v, v, v, 1f)
-                else -> if (v < 0.5f) Color(0f, v * 1.6f, v * 2f, 1f) else Color(((v - 0.5f) * 2f).coerceIn(0f, 1f), (0.8f + (v - 0.5f) * 0.4f).coerceIn(0f, 1f), (1f - (v - 0.5f)).coerceIn(0f, 1f), 1f) }
-            drawRect(color, Offset(c * cw, size.height - (r + 1) * rh), Size(cw + 0.5f, rh + 0.5f)) } }
+    if (h.sgLutPal != h.sgPal) { for (q in 0 until 32) h.sgLut[q] = sgColor(h.sgPal, q / 31f); h.sgLutPal = h.sgPal }
+    val cw = size.width / h.SG_COLS; val rh = size.height / h.SG_ROWS; val rows = h.SG_ROWS
+    for (c in 0 until h.SG_COLS) {
+        val col = h.sgColumn(c); var r = 0
+        while (r < rows) {
+            val v = col[r]; if (v < 0.08f) { r++; continue }
+            val q = (v.coerceIn(0f, 1f) * 31f).toInt(); var e = r + 1
+            while (e < rows && col[e] >= 0.08f && (col[e].coerceIn(0f, 1f) * 31f).toInt() == q) e++
+            drawRect(h.sgLut[q], Offset(c * cw, size.height - e * rh), Size(cw + 0.5f, (e - r) * rh + 0.5f))
+            r = e
+        }
+    }
 }
 
 /** Waveform: режим 3-Band Color (цвет = смесь трёх полос: низ красный, середина зелёный, верх синий) или Mid / Side (Mid оранжевый, Side фиолетовый, разность L-R). */
@@ -391,7 +412,7 @@ private fun DrawScope.drawWave(h: HudState, detail: Boolean) {
 private fun DrawScope.drawScope(h: HudState) {
     val w = size.width; val ht = size.height; val n = h.SC
     drawLine(HPal.line, Offset(0f, ht / 2), Offset(w, ht / 2), 1f)
-    val pl = Path(); val pr = Path()
+    val pl = h.pth(6); val pr = h.pth(7)
     for (i in 0 until n) { val x = w * i / (n - 1f); val yl = ht / 2 - h.scopeBuf[i] * ht * 0.45f; val yr = ht / 2 - h.scopeBuf[n + i] * ht * 0.45f
         if (i == 0) { pl.moveTo(x, yl); pr.moveTo(x, yr) } else { pl.lineTo(x, yl); pr.lineTo(x, yr) } }
     drawPath(pl, HPal.orange, style = Stroke(1.5f)); drawPath(pr, HPal.green.copy(alpha = 0.7f), style = Stroke(1f))
@@ -427,7 +448,7 @@ private fun DrawScope.drawVu(h: HudState) {
 /** Содержимое полноэкранного режима: TUNNEL, выбранный модуль (ONE) или сетка из четырёх (BAR / QUAD). */
 @Composable
 fun HudFullContent(ui: UiState, modifier: Modifier) {
-    val h = ui.hud; ui.tick
+    val h = ui.hud
     when (h.layout) {
         3 -> TunnelView(ui, modifier)
         1 -> HudModule(ui, h.sel, true, modifier)

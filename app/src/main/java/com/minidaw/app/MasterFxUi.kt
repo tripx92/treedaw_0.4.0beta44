@@ -25,7 +25,7 @@ import kotlin.math.*
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LongBtn(text: String, on: Boolean, modifier: Modifier, color: Color, onLong: () -> Unit, onClick: () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(2.dp)).background(if (on) color else Pal.btn).combinedClickable(onClick = onClick, onLongClick = onLong), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(RoundedCornerShape(2.dp)).background(if (on) color else Pal.btn).mouseButtons(onSecondary = { onLong() }, hover = { _, _ -> Cursors.hand }).combinedClickable(onClick = onClick, onLongClick = onLong), contentAlignment = Alignment.Center) {
         Text(text, fontSize = 10.sp, color = if (on) Color.Black else Pal.text, maxLines = 1)
     }
 }
@@ -97,6 +97,8 @@ fun MasterFxWindow(ui: UiState) {
 fun ColumnScope.ClipperPanel(ui: UiState) {
     val f = ui.mfx
     val mode = f[6].toInt(); val k = f[3]; val ceil = f[1]
+    val pPre = remember { Path() }; val pPost = remember { Path() }   // кэш Path: волна рисуется двумя заливками вместо 480 прямоугольников за кадр
+    val txtPaint = remember { android.graphics.Paint().apply { color = 0xFFFFFFFF.toInt(); textSize = 28f; isAntiAlias = true } }
     Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         // передаточная кривая
         Canvas(Modifier.weight(0.8f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0xFF0E1014))) {
@@ -117,16 +119,21 @@ fun ColumnScope.ClipperPanel(ui: UiState) {
             val w = size.width; val h = size.height; val mid = h / 2f; val n = 240; val bw = w / n
             val gIn = 10f.pow(f[0] / 20f)
             fun yOf(a: Float) = (a * 0.5f).coerceIn(0f, 0.5f) * h * 0.9f   // шкала: 1.0 = 90% полувысоты (0 dBFS на 0.45h)
+            pPre.reset(); pPost.reset()
             for (i in 0 until n) {
-                val idx = (ui.mfxPos + i) % n
-                val pre = ui.mfxTr[0][idx] * 1f; val post = ui.mfxTr[1][idx]
-                val x = i * bw
-                drawRect(Color(0xFF5B7A99), Offset(x, mid - yOf(pre) / 0.9f * 0.9f), Size(bw + 0.5f, 2f * yOf(pre) / 0.9f * 0.9f))
-                drawRect(Pal.orange, Offset(x, mid - yOf(post)), Size(bw + 0.5f, 2f * yOf(post)))
+                val idx = (ui.mfxPos + i) % n; val x = i * bw
+                val a = yOf(ui.mfxTr[0][idx]); val b = yOf(ui.mfxTr[1][idx])
+                if (i == 0) { pPre.moveTo(x, mid - a); pPost.moveTo(x, mid - b) } else { pPre.lineTo(x, mid - a); pPost.lineTo(x, mid - b) }
             }
+            for (i in n - 1 downTo 0) {
+                val idx = (ui.mfxPos + i) % n; val x = i * bw + bw
+                pPre.lineTo(x, mid + yOf(ui.mfxTr[0][idx])); pPost.lineTo(x, mid + yOf(ui.mfxTr[1][idx]))
+            }
+            pPre.close(); pPost.close()
+            drawPath(pPre, Color(0xFF5B7A99)); drawPath(pPost, Pal.orange)
             val cl = 10f.pow(ceil / 20f); val cy = yOf(cl)
             drawLine(Pal.red, Offset(0f, mid - cy), Offset(w, mid - cy), 1.5f); drawLine(Pal.red, Offset(0f, mid + cy), Offset(w, mid + cy), 1.5f)
-            drawContext.canvas.nativeCanvas.drawText("Clipped: ${String.format(java.util.Locale.US, "%.1f", ui.mfxClipDb)} dB", 8f, 18f, android.graphics.Paint().apply { color = 0xFFFFFFFF.toInt(); textSize = 28f; isAntiAlias = true })
+            drawContext.canvas.nativeCanvas.drawText("Clipped: ${String.format(java.util.Locale.US, "%.1f", ui.mfxClipDb)} dB", 8f, 18f, txtPaint)
         }
     }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -151,20 +158,27 @@ fun ColumnScope.ClipperPanel(ui: UiState) {
 fun ColumnScope.LimiterPanel(ui: UiState) {
     val f = ui.mfx; val st = f[23].toInt()
     var stats by remember { mutableStateOf(FloatArray(32)) }
-    LaunchedEffect(Unit) { while (true) { val s = FloatArray(32); Native.metersStats(s); stats = s; delay(200) } }
+    LaunchedEffect(Unit) { val s = FloatArray(32); while (true) { Native.metersStats(s); stats = s.copyOf(); delay(200) } }   // буфер переиспользуется, копия только для состояния
+    val pIn = remember { Path() }; val pOut = remember { Path() }; val pGr = remember { Path() }
     fun db(x: Float) = if (x > 1e-6f) 20f * log10(x) else -99f
     Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Canvas(Modifier.weight(1.8f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0xFF0E1014))) {
             ui.mfxRev
             val w = size.width; val h = size.height; val n = 240; val bw = w / n; val mid = h / 2f
             fun yOf(a: Float) = a.coerceIn(0f, 1.2f) * h * 0.45f
+            pIn.reset(); pOut.reset()
             for (i in 0 until n) {
                 val idx = (ui.mfxPos + i) % n; val x = i * bw
-                val pin = ui.mfxTr[2][idx]; val pout = ui.mfxTr[3][idx]
-                drawRect(Color(0xFF5B7A99), Offset(x, mid - yOf(pin)), Size(bw + 0.5f, 2f * yOf(pin)))
-                drawRect(Pal.green.copy(alpha = 0.9f), Offset(x, mid - yOf(pout)), Size(bw + 0.5f, 2f * yOf(pout)))
+                val a = yOf(ui.mfxTr[2][idx]); val b = yOf(ui.mfxTr[3][idx])
+                if (i == 0) { pIn.moveTo(x, mid - a); pOut.moveTo(x, mid - b) } else { pIn.lineTo(x, mid - a); pOut.lineTo(x, mid - b) }
             }
-            val path = Path(); var first = true
+            for (i in n - 1 downTo 0) {
+                val idx = (ui.mfxPos + i) % n; val x = i * bw + bw
+                pIn.lineTo(x, mid + yOf(ui.mfxTr[2][idx])); pOut.lineTo(x, mid + yOf(ui.mfxTr[3][idx]))
+            }
+            pIn.close(); pOut.close()
+            drawPath(pIn, Color(0xFF5B7A99)); drawPath(pOut, Pal.green.copy(alpha = 0.9f))
+            val path = pGr; path.reset(); var first = true
             for (i in 0 until n) { val gr = ui.mfxTr[4][(ui.mfxPos + i) % n].coerceIn(-24f, 0f); val y = -gr / 24f * h * 0.5f; val x = i * bw; if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y) }
             drawPath(path, Pal.red, style = Stroke(2.5f))
             val cy = yOf(10f.pow(f[17] / 20f)); drawLine(Color(0x88FFFFFF), Offset(0f, mid - cy), Offset(w, mid - cy), 1f); drawLine(Color(0x88FFFFFF), Offset(0f, mid + cy), Offset(w, mid + cy), 1f)

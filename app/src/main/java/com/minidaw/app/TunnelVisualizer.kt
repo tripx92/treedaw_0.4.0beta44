@@ -118,8 +118,7 @@ private fun DrawScope.drawTunnel(s: TunnelState) {
 @Composable
 fun TunnelView(ui: UiState, modifier: Modifier) {
     val h = ui.hud; val st = remember { TunnelState() }
-    ui.tick
-    LaunchedEffect(ui.tick) { st.step(h.spec, h.NB, System.nanoTime()) }
+    LaunchedEffect(Unit) { snapshotFlow { ui.tick }.collect { st.step(h.spec, h.NB, System.nanoTime()) } }   // шаг анимации без рекомпозиции на каждый тик
     Box(modifier.background(Color.Black)) {
         Canvas(Modifier.fillMaxSize()) { ui.tick; drawTunnel(st) }
         Text("TUNNEL · The Rabbit Hole TEST V 1.1", color = HPal.dim, fontSize = 9.sp, modifier = Modifier.align(Alignment.BottomStart).padding(start = 3.dp))

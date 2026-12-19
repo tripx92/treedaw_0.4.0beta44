@@ -337,6 +337,19 @@ fun PianoRoll(ui: UiState, t: TrackUi, s: Int, readOnly: Boolean, modifier: Modi
                 }
             }
             Canvas(Modifier.weight(1f).fillMaxHeight().onSizeChanged { v.w = it.width.toFloat(); v.h = it.height.toFloat(); v.clamp() }
+                .mouseButtons(
+                    onSecondary = { o -> if (!readOnly) { val i = hit(o.x, o.y); if (i >= 0) { notes.removeAt(i); sel.clear(); commit() } } },   // ПКМ по ноте: удалить
+                    onWheel = { dy, pos ->
+                        if (MouseMods.ctrl) {   // Ctrl + колесо: зум по времени вокруг курсора
+                            val d = v.dens; val old = v.bw; val nb = (old * (if (dy < 0f) 1.12f else 1f / 1.12f)).coerceIn(6f * d, 320f * d)
+                            val beat = (pos.x + v.sx) / old; v.bw = nb; v.sx = beat * nb - pos.x; v.clamp()
+                        } else if (MouseMods.shift) { v.sx += dy * v.bw * 2f; v.clamp() }   // Shift + колесо: влево / вправо
+                        else { v.sy += dy * v.rh * 12f; v.clamp() }                          // колесо: вверх / вниз на октаву (12 строк)
+                        true
+                    },
+                    hover = { o, _ -> val i = hit(o.x, o.y)
+                        if (i < 0) null else { val n = notes[i]; val nx = n[0] * v.bw - v.sx; val nw = n[1] * v.bw
+                            if (!readOnly && o.x > nx + nw - max(8f * v.dens, min(6f * v.dens, nw * 0.3f))) Cursors.resizeH else Cursors.hand } })
                 .pointerInput(notes, readOnly) {
                     val slop = viewConfiguration.touchSlop; val longMs = viewConfiguration.longPressTimeoutMillis
                     awaitEachGesture {

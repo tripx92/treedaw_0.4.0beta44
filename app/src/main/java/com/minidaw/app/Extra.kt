@@ -177,6 +177,8 @@ fun UiState.sessionToJson(): String {
         if (t.frozen) o.put("frozen", true); if (t.frozenBy >= 0) o.put("frozenBy", t.frozenBy); if (t.frozenOf >= 0) o.put("frozenOf", t.frozenOf)
         if (c[173] != 0f) o.put("delayMs", c[173].toDouble()); if (c[174] > 0.5f || c[175] > 0.5f) o.put("sendPre", JSONArray().put(c[174] > 0.5f).put(c[175] > 0.5f))
         o.put("send", c[5].toDouble()); o.put("sendB", c[6].toDouble()); o.put("xf", c[9].toInt()); o.put("color", t.color)
+        if (t.macroNames.withIndex().any { (i, n) -> n != "Macro ${i + 1}" }) o.put("macroNames", JSONArray().apply { t.macroNames.forEach { put(it) } })
+        if (t.macroSnaps.any { it != null }) o.put("macroSnaps", JSONArray().apply { t.macroSnaps.forEach { sn -> put(if (sn == null) JSONObject.NULL else JSONArray().apply { sn.forEach { v -> put(v.toDouble()) } }) } })
         // эффекты FX1..4 (тип, bypass, параметры, расширенные параметры сайдчейна), канальная полоса, модуляторы и маршруты
         val fxa = JSONArray()
         for (s in 0 until 4) {
@@ -281,6 +283,8 @@ fun UiState.loadSessionJson(text: String) {
             val par = idMap[o.optInt("parent", -1)] ?: -1
             val t = addTrack(type, par) ?: break; idMap[o.optInt("id", t.id)] = t.id
             t.name = o.optString("name", t.name); t.color = o.optInt("color", t.color)
+            o.optJSONArray("macroNames")?.let { a -> for (i in 0 until minOf(4, a.length())) t.macroNames[i] = a.optString(i, t.macroNames[i]) }
+            o.optJSONArray("macroSnaps")?.let { a -> for (i in 0 until minOf(8, a.length())) { val sn = a.optJSONArray(i); t.macroSnaps[i] = if (sn == null || sn.length() < 4) null else FloatArray(4) { k -> sn.optDouble(k).toFloat() } } }
             if (type == 1) { val v = o.opt("voice"); val vi = if (v is Number) v.toInt() else voiceNames.indexOf(v?.toString() ?: ""); setInstType(t, if (vi >= 0) vi else 0) }
             setTrack(t, Native.T_VOL, o.optDouble("gain", 0.85).toFloat()); setTrack(t, Native.T_PAN, o.optDouble("pan", 0.0).toFloat())
             setTrack(t, Native.T_ACTIVE, if (o.optBoolean("mute", false)) 0f else 1f); setTrack(t, Native.T_SOLO, if (o.optBoolean("solo", false)) 1f else 0f)

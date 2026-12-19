@@ -152,6 +152,7 @@ fun TrackHeader(ui: UiState, t: TrackUi) {
     Box(
         Modifier.fillMaxWidth().height(28.dp).padding(bottom = 1.dp).background(t.colorC)
             .then(if (sel) Modifier.border(1.dp, Color.White) else Modifier)
+            .mouseButtons(onSecondary = { ui.selTrack = t.id; menu = true }, hover = { _, _ -> Cursors.hand })
             .pointerInput(t.id) { detectTapGestures(onTap = { ui.selTrack = t.id }, onDoubleTap = { ui.selTrack = t.id; LiveUi.openDetail(1) }, onLongPress = { ui.selTrack = t.id; menu = true }) }
             .padding(horizontal = 3.dp), contentAlignment = Alignment.CenterStart
     ) {
@@ -230,6 +231,7 @@ fun ClipSlot(ui: UiState, t: TrackUi, s: Int) {
     Row(Modifier.fillMaxWidth().height(ROW_H).padding(bottom = 1.dp)) {
         Canvas(
             Modifier.width(22.dp).fillMaxHeight().background(if (clip.empty && !hasChild) Pal.panel2 else col.copy(alpha = 0.5f))
+                .mouseButtons(onSecondary = { ui.selTrack = t.id; ui.selScene = s; if (!t.isGroup) menu = true }, hover = { _, _ -> Cursors.hand })   // ПКМ по кнопке запуска не запускает клип, а открывает меню
                 .pointerInput(t.id, s) { detectTapGestures(onPress = { ui.press(t, s); tryAwaitRelease(); ui.release(t, s) }) }
         ) {
             ui.tick
@@ -251,6 +253,7 @@ fun ClipSlot(ui: UiState, t: TrackUi, s: Int) {
             Modifier.weight(1f).fillMaxHeight().padding(start = 1.dp)
                 .background(if (clip.empty) Pal.panel else col.copy(alpha = if (playing) 1f else 0.72f))
                 .then(if (selected) Modifier.border(2.dp, Color.White) else Modifier)
+                .mouseButtons(onSecondary = { ui.selTrack = t.id; ui.selScene = s; if (!t.isGroup) menu = true }, hover = { _, _ -> Cursors.hand })   // ПКМ = долгое нажатие: меню слота
                 .pointerInput(t.id, s) {
                     detectTapGestures(onTap = { ui.selTrack = t.id; ui.selScene = s; if (!clip.empty) ui.showDetail = true },
                         onDoubleTap = { ui.selTrack = t.id; ui.selScene = s; LiveUi.openDetail(0) },

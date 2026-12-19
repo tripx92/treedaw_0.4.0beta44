@@ -77,22 +77,15 @@ fun Knob(label: String, value: Float, text: String, color: Color, onChange: (Flo
     val binding = bindColor != null
     Column(modifier.width(knob + 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.size(knob)
+            .mouseButtons(ctrlClick = true,
+                onSecondary = { if (!binding) open = true },   // ПКМ или Ctrl+клик: ввод точного числа
+                onWheel = { dy, _ -> if (binding) false else { chg((v - dy * (if (MouseMods.shift) 0.002f else 0.02f)).coerceIn(0f, 1f)); true } },   // колесо 2 % за щелчок, с Shift 0.2 %
+                hover = { _, _ -> Cursors.hand })
             .pointerInput(binding) {
                 detectTapGestures(
                     onDoubleTap = { if (!binding && default != null) chg(default) },
                     onLongPress = { if (!binding) open = true },
                     onTap = { if (binding) bnd?.invoke(if (abs(bd) < 0.01f) 0.5f else 0f) })
-            }
-            .pointerInput(binding) {   // колесо мыши: шаг 2% на щелчок (Desktop и Android с мышью)
-                awaitPointerEventScope {
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Scroll && !binding) {
-                            val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                            if (dy != 0f) { chg((v - dy * 0.02f).coerceIn(0f, 1f)); ev.changes.forEach { it.consume() } }
-                        }
-                    }
-                }
             }
             .pointerInput(binding) {
                 var cur = 0f
@@ -100,7 +93,7 @@ fun Knob(label: String, value: Float, text: String, color: Color, onChange: (Flo
                     ch.consume()
                     // Fine Drag: медленное движение пальца (< 0.1 dp/мс) идёт с коэффициентом 0.25 для точной доводки
                     val dt = max(1L, ch.uptimeMillis - ch.previousUptimeMillis); val slow = abs(dy) / dt < 0.1f * density
-                    cur = (cur - dy * (if (slow) 0.25f else 1f) / 150.dp.toPx()).coerceIn(if (binding) -1f else 0f, 1f)
+                    cur = (cur - dy * (if (MouseMods.shift) 0.14f else if (slow) 0.25f else 1f) / 150.dp.toPx()).coerceIn(if (binding) -1f else 0f, 1f)   // Shift: точная настройка (÷7)
                     if (binding) bnd?.invoke(cur) else chg(cur)
                 }
             }) {
@@ -443,7 +436,9 @@ private fun ModCard(ui: UiState, t: TrackUi, slot: Int) {
     val cur by rememberUpdatedState(ui); val tt by rememberUpdatedState(t)
     Column(Modifier.width(184.dp).background(Pal.panel, RoundedCornerShape(3.dp)).border(1.dp, if (binding) col else Pal.line, RoundedCornerShape(3.dp)).padding(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("M${slot + 1}", color = col, fontSize = 10.sp, modifier = Modifier.width(20.dp))
+            if (type == 4) androidx.compose.foundation.text.BasicTextField(t.macroNames[slot], { t.macroNames[slot] = it.take(12) }, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = col, fontSize = 10.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(col), modifier = Modifier.width(56.dp))
+            else Text("M${slot + 1}", color = col, fontSize = 10.sp, modifier = Modifier.width(20.dp))
             Chooser(if (type == 0) listOf("+ Mod") + Names.modType.drop(1) else Names.modType, type, { ui.setMod(t, slot, 0, it.toFloat()) }, Modifier.weight(1f), if (type == 0) Pal.panel else Pal.panel2)
             Btn("→", binding, Modifier.width(34.dp).height(26.dp), col) { if (type == 0) ui.setMod(t, slot, 0, 1f); ui.modBind = if (binding) -1 else slot }
         }
@@ -464,7 +459,7 @@ private fun ModCard(ui: UiState, t: TrackUi, slot: Int) {
                 Knob(if (sync) "Div" else "Rate", rate, if (sync) Names.div[min(7, (rate * 8f).toInt())] else String.format(java.util.Locale.US, "%.2f Hz", 0.05f * 400f.pow(rate)), col, { ui.setMod(t, slot, 1, it) }, knob = 40.dp)
             }
             if (type == 3) Knob("Gain", c[b + 1], String.format(java.util.Locale.US, "%.2f", c[b + 1]), col, { ui.setMod(t, slot, 1, it) }, knob = 40.dp)
-            if (type == 4) Knob("Macro", c[b + 4], String.format(java.util.Locale.US, "%.2f", c[b + 4]), col, { ui.setMod(t, slot, 4, it) }, knob = 44.dp, default = 0f)
+            if (type == 4) Knob(t.macroNames[slot], c[b + 4], String.format(java.util.Locale.US, "%.2f", c[b + 4]), col, { ui.setMod(t, slot, 4, it) }, knob = 44.dp, default = 0f)
         }
         if (type == 1) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             Chooser(Names.lfoShape, c[b + 2].toInt(), { ui.setMod(t, slot, 2, it.toFloat()) }, Modifier.weight(1f))
@@ -495,6 +490,7 @@ private fun ModStrip(ui: UiState, t: TrackUi) {
             else Text(L("нажмите → у модулятора, затем тяните ручку", "press → on a modulator, then drag a knob"), color = Pal.dim, fontSize = 9.sp)
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (slot in 0 until 4) ModCard(ui, t, slot) }
+        MacroVariations(ui, t)
     }
 }
 
@@ -561,5 +557,29 @@ fun WtKnobPage(ui: UiState, t: TrackUi) {
                     mods = wtModsOn(t, dst), bindColor = bindCol, bindDepth = depth, onBind = { d -> wtBindSet(ui, t, bind, dst, d) })
             }
         }
+    }
+}
+
+/** Macro Variations: 8 снимков значений макро-ручек дорожки. Тап по заполненной ячейке - вызвать, Store + тап - записать, Clear + тап - очистить. */
+@Composable
+private fun MacroVariations(ui: UiState, t: TrackUi) {
+    val c = t.cfg
+    val hasMacro = (0 until 4).any { c[80 + it * 13].toInt() == 4 }
+    if (!hasMacro) return
+    var mode by remember { mutableIntStateOf(0) }   // 0 вызов, 1 запись, 2 очистка
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("VARIATIONS", color = Pal.green, fontSize = 10.sp)
+        for (i in 0 until 8) {
+            val filled = t.macroSnaps[i] != null
+            Btn("${i + 1}", filled, Modifier.width(26.dp).height(24.dp), if (mode == 2) Pal.red else Pal.green) {
+                when (mode) {
+                    1 -> { t.macroSnaps[i] = FloatArray(4) { k -> t.cfg[80 + k * 13 + 4] }; mode = 0 }
+                    2 -> { t.macroSnaps[i] = null; mode = 0 }
+                    else -> t.macroSnaps[i]?.let { sn -> for (k in 0 until 4) if (t.cfg[80 + k * 13].toInt() == 4) ui.setMod(t, k, 4, sn[k]) }
+                }
+            }
+        }
+        Btn("Store", mode == 1, Modifier.width(40.dp).height(24.dp), Pal.orange) { mode = if (mode == 1) 0 else 1 }
+        Btn("Clear", mode == 2, Modifier.width(40.dp).height(24.dp), Pal.red) { mode = if (mode == 2) 0 else 2 }
     }
 }

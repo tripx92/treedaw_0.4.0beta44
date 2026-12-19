@@ -109,6 +109,8 @@ class TrackUi(val id: Int) {
     var name by mutableStateOf("Track")
     var color by mutableIntStateOf(0)
     var folded by mutableStateOf(false)
+    val macroNames = androidx.compose.runtime.mutableStateListOf("Macro 1", "Macro 2", "Macro 3", "Macro 4")   // имена макро-ручек M1..M4 (хранятся в сессии)
+    val macroSnaps = androidx.compose.runtime.mutableStateListOf<FloatArray?>(null, null, null, null, null, null, null, null)   // Macro Variations: 8 снимков значений M1..M4
     var cfg by mutableStateOf(FloatArray(208))
     val clips = Array(Native.MAX_SCENES) { ClipUi() }
     var playing by mutableIntStateOf(-1)

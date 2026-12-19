@@ -36,7 +36,7 @@ private val cuePresets = listOf("Intro", "Build", "Drop", "Break", "Outro", "Ver
 
 @Composable
 fun ArrangeView(ui: UiState) {
-    val a = ui.arr; val hs = rememberScrollState(); val dens = LocalDensity.current
+    val a = ui.arr; val hs = rememberScrollState(); val dens = LocalDensity.current; val wheelScope = rememberCoroutineScope()
     val vis = ui.visible().filter { !it.isGroup }
     Column(Modifier.fillMaxSize().background(Pal.bg)) {
         // ---- панель инструментов
@@ -110,7 +110,14 @@ fun ArrangeView(ui: UiState) {
                 }
             }
             // ---- таймлайн
-            Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hs)) {
+            Box(Modifier.weight(1f).fillMaxHeight().mouseButtons(onWheel = { dy, pos ->
+                if (MouseMods.ctrl) {   // Ctrl + колесо: зум по горизонтали вокруг курсора
+                    val old = a.zoom; val nz = (old * (if (dy < 0f) 1.15f else 1f / 1.15f)).coerceIn(4f, 120f)
+                    if (nz != old) { val beat = (pos.x + hs.value) / dens.density / old; a.zoom = nz; val tgt = (beat * nz * dens.density - pos.x).roundToInt().coerceAtLeast(0); wheelScope.launch { withFrameNanos { }; hs.scrollTo(tgt) } }
+                    true
+                } else if (MouseMods.shift) { wheelScope.launch { hs.scrollTo((hs.value + dy * 60f * dens.density).roundToInt().coerceAtLeast(0)) }; true }   // Shift + колесо: горизонтальная прокрутка
+                else false   // обычное колесо - вертикальная прокрутка дорожек (verticalScroll)
+            }).horizontalScroll(hs)) {
                 val totalW = (a.end() * a.zoom).dp
                 Column(Modifier.width(totalW)) {
                     Ruler(ui, totalW)
@@ -206,6 +213,7 @@ private fun Ruler(ui: UiState, totalW: androidx.compose.ui.unit.Dp) {
     var cueMenu by remember { mutableStateOf<Cue?>(null) }
     fun hitCue(x: Float): Cue? = a.cues.firstOrNull { kotlin.math.abs(it.beat * a.zoom * dens.density - x) < 14f * dens.density }
     Canvas(Modifier.width(totalW).height(RULER).background(Pal.panel)
+        .mouseButtons(onSecondary = { o -> cueMenu = hitCue(o.x) })
         .pointerInput(a.zoom) {
             detectTapGestures(onTap = { o -> val c = hitCue(o.x); if (c != null) ui.arrSeek(c.beat) else ui.arrSeek(o.x / dens.density / a.zoom) },
                 onLongPress = { o -> cueMenu = hitCue(o.x) },
@@ -288,6 +296,7 @@ private fun PlaceBlock(ui: UiState, t: TrackUi, p: Place, dens: androidx.compose
                 dy += d.y; val tg = ui.dropTarget(ui.visible().filter { !it.isGroup }, t, p, dy, dens); a.dropTrack = tg?.first?.id ?: -1
             }
         }
+        .mouseButtons(onSecondary = { menu = true }, hover = { _, _ -> Cursors.hand })   // ПКМ по клипу: контекстное меню без долгого удержания
         .pointerInput(p, a.tool, a.zoom) { detectTapGestures(onLongPress = { menu = true }, onTap = { o ->
             when (a.tool) {
                 2 -> { var at = p.start + o.x / dens.density / a.zoom; if (a.snap > 0f) at = (at / a.snap).roundToInt() * a.snap; ui.arrSplit(p, at) }
@@ -351,6 +360,7 @@ private fun LaneEditor(ui: UiState, t: TrackUi, dens: androidx.compose.ui.unit.D
         Chooser(listOf("Edit", "Pencil", "Spray Can"), a.autoMode, { a.autoMode = it }, Modifier.width(78.dp).height(16.dp))
     }
     Canvas(Modifier.fillMaxWidth().height(LANE_H).background(Color(0xFF0B2020))
+        .mouseButtons(onSecondary = { o -> val i = nearest(ln, o.x / dens.density / a.zoom); if (i >= 0) { ln.pts.removeAt(i); ui.arrPush() } })   // ПКМ: удалить ближайшую точку
         .pointerInput(t.id, param, a.zoom, a.autoMode) {
             detectTapGestures(onTap = { o ->
                 if (a.autoMode != 0 || ln.pts.size >= 64) return@detectTapGestures
