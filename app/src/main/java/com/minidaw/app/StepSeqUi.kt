@@ -1,4 +1,6 @@
 package com.minidaw.app
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalDensity
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*

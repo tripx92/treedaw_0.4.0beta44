@@ -122,11 +122,11 @@ fun Eq8Panel(ui: UiState, t: TrackUi, slot: Int) {
             Btn(if (onA[si][selB]) "ON" else "OFF", onA[si][selB], Modifier.width(34.dp).height(26.dp), EQ_COLS[selB]) { onA[si][selB] = !onA[si][selB]; push(si, selB) }
             Chooser(EQ_TYPES, tpA[si][selB], { tpA[si][selB] = it; push(si, selB) }, Modifier.width(64.dp).height(26.dp), Pal.btn)
             val fStr = frA[si][selB].let { if (it >= 1000f) String.format("%.2fk", it / 1000f) else "${it.roundToInt()}Hz" }
-            Knob("Freq", (ln(frA[si][selB] / 20f) / ln(1000f)).coerceIn(0f, 1f), fStr, EQ_COLS[selB], Modifier.weight(1f)) { v -> frA[si][selB] = 20f * 1000.0.pow(v.toDouble()).toFloat(); push(si, selB) }
-            Knob("Gain", ((gnA[si][selB] + 15f) / 30f).coerceIn(0f, 1f), String.format("%+.1f", gnA[si][selB]), EQ_COLS[selB], Modifier.weight(1f)) { v -> gnA[si][selB] = v * 30f - 15f; push(si, selB) }
-            Knob("Q", (ln(qA[si][selB] / 0.1f) / ln(180f)).coerceIn(0f, 1f), String.format("%.2f", qA[si][selB]), EQ_COLS[selB], Modifier.weight(1f)) { v -> qA[si][selB] = 0.1f * 180.0.pow(v.toDouble()).toFloat(); push(si, selB) }
-            Knob("Scale", (sc / 2f).coerceIn(0f, 1f), "${(sc * 100).roundToInt()}%", Pal.orange, Modifier.weight(1f)) { v -> sc = v * 2f; ui.setFxExt(t, slot, 2, sc); rev++ }
-            Knob("Out", ((og + 12f) / 24f).coerceIn(0f, 1f), String.format("%+.1f", og), Pal.blue, Modifier.weight(1f)) { v -> og = v * 24f - 12f; ui.setFxExt(t, slot, 3, og); rev++ }
+            Knob("Freq", (ln(frA[si][selB] / 20f) / ln(1000f)).coerceIn(0f, 1f), fStr, Modifier.weight(1f)) { v -> frA[si][selB] = 20f * 1000.0.pow(v.toDouble()).toFloat(); push(si, selB) }
+            Knob("Gain", ((gnA[si][selB] + 15f) / 30f).coerceIn(0f, 1f), String.format("%+.1f", gnA[si][selB]), Modifier.weight(1f)) { v -> gnA[si][selB] = v * 30f - 15f; push(si, selB) }
+            Knob("Q", (ln(qA[si][selB] / 0.1f) / ln(180f)).coerceIn(0f, 1f), String.format("%.2f", qA[si][selB]), Modifier.weight(1f)) { v -> qA[si][selB] = 0.1f * 180.0.pow(v.toDouble()).toFloat(); push(si, selB) }
+            Knob("Scale", (sc / 2f).coerceIn(0f, 1f), "${(sc * 100).roundToInt()}%", Modifier.weight(1f)) { v -> sc = v * 2f; ui.setFxExt(t, slot, 2, sc); rev++ }
+            Knob("Out", ((og + 12f) / 24f).coerceIn(0f, 1f), String.format("%+.1f", og), Modifier.weight(1f)) { v -> og = v * 24f - 12f; ui.setFxExt(t, slot, 3, og); rev++ }
         }
     }
 }

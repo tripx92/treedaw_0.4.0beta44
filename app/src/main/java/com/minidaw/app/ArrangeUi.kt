@@ -268,19 +268,7 @@ private fun Ruler(ui: UiState, totalW: androidx.compose.ui.unit.Dp) {
             }
             i++
         }
-        // подписи: такт.доля.16-я и время; шаг подписей зависит от масштаба
-        var unit = 64f
-        for (u in floatArrayOf(0.25f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f)) { unit = u; if (u * ppb >= 66f * d) break }
-        val tc = drawContext.canvas.nativeCanvas
-        var k = 0
-        while (k * unit <= beats) {
-            val b = k * unit; val x = b * ppb + 3f * d
-            rulerPaint.color = android.graphics.Color.argb(235, 235, 235, 235); rulerPaint.textSize = 10f * d
-            tc.drawText(fmtBBS(b), x, 14f * d + 10f * d, rulerPaint)
-            rulerPaint.color = android.graphics.Color.argb(190, 150, 150, 150); rulerPaint.textSize = 8.5f * d
-            tc.drawText(fmtSec(b, ui.bpm), x, 14f * d + 20f * d, rulerPaint)
-            k++
-        }
+
         // полоса Loop Selection
         drawRect(Color.Black.copy(alpha = 0.28f), Offset(0f, loopY), Size(size.width, 9f * d))
         if (a.loopE > a.loopS) {
@@ -290,6 +278,17 @@ private fun Ruler(ui: UiState, totalW: androidx.compose.ui.unit.Dp) {
         }
         for (c in a.cues) { val x = c.beat * ppb; val fl = Path(); fl.moveTo(x, 0f); fl.lineTo(x + 9f * d, 4f * d); fl.lineTo(x, 8f * d); fl.close()
             drawLine(Pal.yellow, Offset(x, 0f), Offset(x, h), 2f); drawPath(fl, Pal.yellow) }
+    }
+    Box(Modifier.width(totalW).height(0.dp)) {
+        var unit = 64f
+        for (u in floatArrayOf(0.25f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f)) { unit = u; if (u * a.zoom >= 66f) break }
+        var k = 0
+        while (k * unit <= a.end()) {
+            val b = k * unit; val xDp = (b * a.zoom + 3f).dp
+            Text(fmtBBS(b), color = Pal.text, fontSize = 9.sp, maxLines = 1, modifier = Modifier.offset(x = xDp, y = (-RULER + 12.dp)))
+            Text(fmtSec(b, ui.bpm), color = Pal.dim, fontSize = 8.sp, maxLines = 1, modifier = Modifier.offset(x = xDp, y = (-RULER + 21.dp)))
+            k++
+        }
     }
     for (c in a.cues) Text(c.name, color = Pal.yellow, fontSize = 8.sp, maxLines = 1, modifier = Modifier.offset(x = (c.beat * a.zoom + 11).dp, y = 0.dp))
     cueMenu?.let { c -> androidx.compose.material3.DropdownMenu(expanded = true, onDismissRequest = { cueMenu = null }, offset = androidx.compose.ui.unit.DpOffset((c.beat * a.zoom).dp, 0.dp)) {
