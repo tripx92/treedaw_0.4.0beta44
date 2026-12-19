@@ -25,6 +25,8 @@ import androidx.compose.ui.window.rememberWindowState
 /** Точка входа TreeDAW Desktop (Compose Multiplatform): окно 1440x900, нативная библиотека libminidaw (-Djava.library.path), состояние в ~/.treedaw. */
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    Cursors.resizeH = androidx.compose.ui.input.pointer.PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR))
+
     installVideoFrameDecoder()
     application {
         val ui = remember { UiState(Context()) }
@@ -48,7 +50,10 @@ fun main() {
                     else -> ui.handleShortcut(e)
                 }
             },
-            onPreviewKeyEvent = { e -> e.type == KeyEventType.KeyDown && e.key == Key.Tab && ui.handleShortcut(e) }   // Tab иначе уходит в обход фокуса Compose
+            onPreviewKeyEvent = { e ->
+                MouseMods.shift = e.isShiftPressed; MouseMods.ctrl = e.isCtrlPressed || e.isMetaPressed   // для Shift+колесо / Shift+drag / Ctrl+клик
+                e.type == KeyEventType.KeyDown && e.key == Key.Tab && ui.handleShortcut(e)
+            }   // Tab иначе уходит в обход фокуса Compose
         ) {
             // Широкий монитор: интерфейс масштабируется (1.0 при ширине <= 1500 dp, до 1.5x), иначе дорожки жмутся к левому краю
             BoxWithConstraints(Modifier.fillMaxSize().onExternalDrag(onDrop = { st ->
