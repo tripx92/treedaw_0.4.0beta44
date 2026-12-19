@@ -68,7 +68,7 @@ if(TREEDAW_JNI)
     # Windows: MinGW-w64 (MSYS2 UCRT64/MINGW64): DLL без зависимостей от libstdc++-6.dll и libwinpthread-1.dll. Для MSVC флаги не нужны.
     target_compile_definitions(minidaw PRIVATE _USE_MATH_DEFINES NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MINGW)
-      target_link_options(minidaw PRIVATE -static -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
+      target_link_options(minidaw PRIVATE -static-libgcc -static-libstdc++ -Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic)
     endif()
   endif()
   # Проверка загрузки и вызовов JNI из JVM (без Kotlin): javac + java из JDK
