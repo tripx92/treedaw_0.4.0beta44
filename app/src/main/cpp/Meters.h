@@ -179,11 +179,14 @@ static inline void balanceWidth(const float* l, const float* r, int n, float* ba
 /** LRA (LU): по 3-секундным окнам из 400-мс окон шагом 100 мс, гейты -70 и -20 LU, 10-95 процентили. */
 static inline float loudnessRange(const Analyzer& an) {
     int n = an.nWin.load(); if (n < 40) return 0;
+    static int lastN = -1; static float cachedLra = 0.f;
+    if (n == lastN || (n - lastN < 3 && lastN > 0)) return cachedLra;
+    lastN = n;
     std::vector<float> st; for (int i = 0; i + 27 <= n; i += 10) { double s = 0; for (int k = 0; k < 27; k++) s += an.win[i + k]; st.push_back(Analyzer::lufs(s / 27.0)); }
     std::vector<float> g; double p = 0; for (float v : st) if (v > -70.f) { g.push_back(v); p += std::pow(10.0, v / 10.0); }
     if (g.size() < 2) return 0; float rel = (float)(10.0 * std::log10(p / g.size())) - 20.f;
     std::vector<float> h; for (float v : g) if (v > rel) h.push_back(v); if (h.size() < 2) return 0;
-    std::sort(h.begin(), h.end()); float lo = h[(size_t)(0.10 * (h.size() - 1))], hi = h[(size_t)(0.95 * (h.size() - 1))]; return hi - lo;
+    std::sort(h.begin(), h.end()); float lo = h[(size_t)(0.10 * (h.size() - 1))], hi = h[(size_t)(0.95 * (h.size() - 1))]; return cachedLra = (hi - lo);
 }
 
 // ---------- запись ----------
