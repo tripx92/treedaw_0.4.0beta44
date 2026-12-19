@@ -161,7 +161,12 @@ fun HudPanel(ui: UiState) {
     when (h.layout) {
         0 -> Row(Modifier.fillMaxWidth().height(66.dp).background(Color.Black), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
             for (i in HudMod.bar.indices) { val m = HudMod.bar[i]
-                HudModule(ui, m, false, Modifier.weight(HudMod.barWeights[i]).fillMaxHeight().clickable { h.sel = m; h.layout = 1 }) }
+                HudModule(ui, m, false, Modifier.weight(HudMod.barWeights[i]).fillMaxHeight().pointerInput(m) {
+                    detectTapGestures(
+                        onTap = { h.sel = m; h.layout = 1 },
+                        onDoubleTap = { h.sel = m; h.layout = 2 }
+                    )
+                }) }
         }
         1 -> Column(Modifier.fillMaxWidth().height(190.dp).background(Color.Black)) {
             HudHeader(ui); HudSettings(ui)
@@ -259,7 +264,7 @@ private fun HudSettings(ui: UiState) {
 @Composable
 private fun HudModule(ui: UiState, m: Int, detail: Boolean, modifier: Modifier) {
     val h = ui.hud
-    Box(modifier.clipToBounds().background(Color(0xFF050505)).pointerInput(m, detail, h.full) { if (!h.full) detectTapGestures(onDoubleTap = { h.full = true }) }) {
+    Box(modifier.clipToBounds().background(Color(0xFF050505)).then(if (detail && !h.full) Modifier.pointerInput(m) { detectTapGestures(onDoubleTap = { h.full = true }) } else Modifier)) {
         if (m == HudMod.LOUD) { TickScope(ui) { LoudView(ui, h, detail) }; return@Box }
         Canvas(Modifier.fillMaxSize().then(if (m == HudMod.SPECTRUM) Modifier.pointerInput(Unit) {
             detectTapGestures(onDoubleTap = { h.full = !h.full }, onTap = { p ->
@@ -405,7 +410,7 @@ private fun DrawScope.drawWave(h: HudState, detail: Boolean) {
         drawLine(HPal.line.copy(alpha = 0.35f), Offset(0f, half - a), Offset(w, half - a), 1f); drawLine(HPal.line.copy(alpha = 0.35f), Offset(0f, half + a), Offset(w, half + a), 1f)
         label(if (db == 0) "0" else "$db", 3f, half - a - 2f, HPal.dim) }
     if (n < 2) return
-    val px = max(1, w.toInt() / 2); val per = max(1f, n / px.toFloat()); val total = h.waveCols[h.waveSpeed]; val first = total - n
+    val px = max(1, w.toInt() / 3); val per = max(1f, n / px.toFloat()); val total = h.waveCols[h.waveSpeed]; val first = total - n
     val ms = h.waveMode == 1
     for (x in 0 until px) {
         val a = (x * per).toInt(); val b = min(n, ((x + 1) * per).toInt() + 1)
@@ -414,8 +419,8 @@ private fun DrawScope.drawWave(h: HudState, detail: Boolean) {
             if (ms) { smn = min(smn, h.waveS[i * 2]); smx = max(smx, h.waveS[i * 2 + 1]) } }
         val xx = (first + a).toFloat() / total * w
         if (ms) {
-            drawRect(HPal.orange.copy(alpha = 0.85f), Offset(xx, half - mx.coerceIn(0f, 1f) * ht * 0.48f), Size(2.2f, max(1.5f, (mx - mn).coerceIn(0f, 2f) * ht * 0.48f)))
-            if (smx - smn > 1e-5f) drawRect(SIDE_COLOR.copy(alpha = 0.6f), Offset(xx, half - smx.coerceIn(0f, 1f) * ht * 0.48f), Size(2.2f, max(1.5f, (smx - smn).coerceIn(0f, 2f) * ht * 0.48f)))
+            drawRect(HPal.orange.copy(alpha = 0.85f), Offset(xx, half - mx.coerceIn(0f, 1f) * ht * 0.48f), Size(3.2f, max(1.5f, (mx - mn).coerceIn(0f, 2f) * ht * 0.48f)))
+            if (smx - smn > 1e-5f) drawRect(SIDE_COLOR.copy(alpha = 0.6f), Offset(xx, half - smx.coerceIn(0f, 1f) * ht * 0.48f), Size(3.2f, max(1.5f, (smx - smn).coerceIn(0f, 2f) * ht * 0.48f)))
             continue
         }
         val top = max(lo, max(md, hi)); if (top < 1e-5f) continue
