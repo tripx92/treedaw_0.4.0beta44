@@ -2,6 +2,10 @@ package com.minidaw.app
 
 import android.content.Context
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -40,8 +44,15 @@ fun main() {
                     else -> false
                 }
             }) {
-            BoxWithConstraints {
-                CompositionLocalProvider(LocalConfiguration provides Configuration(maxWidth.value.toInt(), maxHeight.value.toInt())) { TreeTheme { Root(ui) } }
+            // Широкий монитор: интерфейс масштабируется (1.0 при ширине <= 1500 dp, до 1.5x), иначе дорожки жмутся к левому краю
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val base = LocalDensity.current
+                val s = (maxWidth.value / 1500f).coerceIn(1f, 1.5f)
+                CompositionLocalProvider(LocalDensity provides Density(base.density * s, base.fontScale)) {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        CompositionLocalProvider(LocalConfiguration provides Configuration(maxWidth.value.toInt(), maxHeight.value.toInt())) { TreeTheme { Root(ui) } }
+                    }
+                }
             }
         }
     }

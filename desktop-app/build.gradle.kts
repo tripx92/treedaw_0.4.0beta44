@@ -57,12 +57,12 @@ val stageJni by tasks.registering(Copy::class) {
 compose.desktop {
     application {
         mainClass = "com.minidaw.app.MainKt"
-        jvmArgs("-Xss4m")
+        jvmArgs("-Xss4m", "-Dkotlinx.coroutines.fast.service.loader=false")   // ServiceLoader без FastServiceLoader: находит DesktopMainDispatcherFactory и в упакованном JRE
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "TreeDAW"
             packageVersion = "1.0.0"
-            modules("jdk.httpserver", "java.sql", "java.naming", "java.net.http")   // LocalWeb (курс/гайд) использует com.sun.net.httpserver
+            modules("java.desktop", "java.logging", "java.management", "java.naming", "java.sql", "java.net.http", "jdk.httpserver", "jdk.unsupported")   // LocalWeb (курс/гайд) использует com.sun.net.httpserver
             appResourcesRootDir.set(jniResRoot)
         }
     }
@@ -77,7 +77,7 @@ afterEvaluate {
             dependsOn("classes")
             classpath = extensions.getByType<SourceSetContainer>().getByName("main").runtimeClasspath
             mainClass.set("com.minidaw.app.MainKt")
-            jvmArgs("-Xss4m")
+            jvmArgs("-Xss4m", "-Dkotlinx.coroutines.fast.service.loader=false")
         }
     }
 }

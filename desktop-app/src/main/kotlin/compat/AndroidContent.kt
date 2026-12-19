@@ -19,8 +19,6 @@ class ContentValues {
     fun putNull(k: String) { map[k] = null }
 }
 
-data class UriPermission(val uri: Uri, val isReadPermission: Boolean = true, val isWritePermission: Boolean = true)
-
 object Intent { const val FLAG_GRANT_READ_URI_PERMISSION = 1; const val FLAG_GRANT_WRITE_URI_PERMISSION = 2 }
 
 /** SharedPreferences в ~/.treedaw/prefs/<name>.properties. */
@@ -45,6 +43,8 @@ class SharedPreferences(private val file: File) {
         fun commit(): Boolean { apply(); return true }
     }
 }
+
+data class UriPermission(val uri: Uri, val isReadPermission: Boolean = true, val isWritePermission: Boolean = true)
 
 class ContentResolver {
     val persistedUriPermissions: List<UriPermission> get() = emptyList()
