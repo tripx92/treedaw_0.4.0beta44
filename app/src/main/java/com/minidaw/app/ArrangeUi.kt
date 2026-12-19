@@ -283,33 +283,130 @@ fun UiState.arrAddClipAt(t: TrackUi, scene: Int, at: Float) {
 private fun PlaceBlock(ui: UiState, t: TrackUi, p: Place, dens: androidx.compose.ui.unit.Density) {
     val a = ui.arr; var menu by remember { mutableStateOf(false) }
     var dy by remember { mutableFloatStateOf(0f) }
-    val clip = t.clips.getOrNull(p.scene); val selected = a.selPlace === p
-    Box(Modifier.offset { IntOffset((p.start * a.zoom * dens.density).roundToInt(), 2 + dy.roundToInt()) }.width((p.len * a.zoom).dp).height(ROW - 5.dp)
-        .clip(RoundedCornerShape(3.dp)).background(t.colorC.copy(alpha = if (dy != 0f) 0.55f else 0.8f)).border(if (selected) 2.dp else 1.dp, Color.White.copy(alpha = if (selected) 1f else 0.5f), RoundedCornerShape(3.dp))
-        .pointerInput(p, a.zoom, a.tool) {
-            if (a.tool == 0) detectDragGestures(onDragStart = { a.selPlace = p; ui.selTrack = t.id; ui.selScene = p.scene }, onDragEnd = {
-                val tg = if (dy != 0f) ui.dropTarget(ui.visible().filter { !it.isGroup }, t, p, dy, dens) else null
-                if (tg != null) { p.track = tg.first.id; p.scene = tg.second; ui.selTrack = tg.first.id; ui.selScene = tg.second }
-                dy = 0f; a.dropTrack = -1; ui.arrPush()
-            }, onDragCancel = { dy = 0f; a.dropTrack = -1 }) { ch, d ->
-                ch.consume(); var s = p.start + d.x / dens.density / a.zoom; if (a.snap > 0f) s = (s / a.snap).roundToInt() * a.snap; p.start = max(0f, s)
-                dy += d.y; val tg = ui.dropTarget(ui.visible().filter { !it.isGroup }, t, p, dy, dens); a.dropTrack = tg?.first?.id ?: -1
-            }
+    var hz by remember { mutableIntStateOf(0) }
+    val clip = t.clips.getOrNull(p.scene); val sel = a.selPlace === p
+    val baseLen = (clip?.lenBeats ?: p.len).coerceAtLeast(0.25f)
+    val loopOn = (clip?.info?.getOrNull(17) ?: 0f) > 0.5f
+    val srcBeats = remember(clip?.frames, clip?.srcBpm, clip?.lenBeats, ui.bpm) {
+        if (clip != null && clip.type == 1 && clip.frames > 0) {
+            val sb = if (clip.srcBpm > 10f) clip.srcBpm else ui.bpm.toFloat()
+            ((clip.frames / 48000f) * (sb / 60f)).coerceAtLeast(0.25f)
+        } else baseLen
+    }
+    val peaks = remember(t.id, p.scene, clip?.frames, clip?.name) {
+        if (clip != null && clip.type == 1 && !clip.empty) FloatArray(128).also { Native.waveform(t.id, p.scene, 64, it) } else null
+    }
+    val midiNotes = remember(t.id, p.scene, clip?.notes, ui.noteRev) {
+        if (clip != null && clip.type == 2 && !clip.empty) {
+            val buf = FloatArray(256 * 4); val n = Native.getNotes(t.id, p.scene, buf).coerceIn(0, 256)
+            FloatArray(n * 4) { buf[it] }
+        } else null
+    }
+    fun snap(v: Float) = if (a.snap > 0f && !MouseMods.shift) (v / a.snap).roundToInt() * a.snap else v
+    fun minSt() = (if (a.snap > 0f && !MouseMods.shift) a.snap else 0.125f).coerceAtLeast(0.125f)
+
+    Box(Modifier.offset { IntOffset((p.start * a.zoom * dens.density).roundToInt(), 2 + dy.roundToInt()) }
+        .width((p.len * a.zoom).dp).height(ROW - 5.dp).clip(RoundedCornerShape(4.dp))
+        .background(t.colorC.copy(alpha = if (dy != 0f) 0.55f else 0.78f))
+        .border(if (sel) 2.dp else 1.dp, if (sel) Color.White else Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+        .mouseButtons(onSecondary = { menu = true }, hover = { pos, sz ->
+            val e = (8f * dens.density).coerceAtMost(sz.width * 0.25f)
+            hz = if (pos.x <= e) 1 else if (pos.x >= sz.width - e) 2 else 0
+            if (hz != 0) Cursors.resizeH else Cursors.hand
+        })
+        .pointerInput(p, a.tool, a.zoom) {
+            detectTapGestures(onLongPress = { menu = true },
+                onDoubleTap = { a.selPlace = p; ui.selTrack = t.id; ui.selScene = p.scene; ui.tab = 1 },
+                onTap = { o -> when (a.tool) {
+                    2 -> ui.arrSplit(p, snap(p.start + o.x / dens.density / a.zoom))
+                    4 -> { if (a.selPlace === p) a.selPlace = null; a.places.remove(p); ui.arrPush() }
+                    else -> { a.selPlace = p; ui.selTrack = t.id; ui.selScene = p.scene }
+                } })
         }
-        .mouseButtons(onSecondary = { menu = true }, hover = { _, _ -> Cursors.hand })   // ПКМ по клипу: контекстное меню без долгого удержания
-        .pointerInput(p, a.tool, a.zoom) { detectTapGestures(onLongPress = { menu = true }, onTap = { o ->
-            when (a.tool) {
-                2 -> { var at = p.start + o.x / dens.density / a.zoom; if (a.snap > 0f) at = (at / a.snap).roundToInt() * a.snap; ui.arrSplit(p, at) }
-                4 -> { if (a.selPlace === p) a.selPlace = null; a.places.remove(p); ui.arrPush() }
-                else -> { a.selPlace = p; ui.selTrack = t.id; ui.selScene = p.scene }
-            } }) }) {
+        .pointerInput(p, a.zoom, a.tool) {
+            if (a.tool != 0) return@pointerInput
+            var s0 = 0f; var l0 = 0f; var o0 = 0f; var ax = 0f
+            detectDragGestures(onDragStart = { a.selPlace = p; ui.selTrack = t.id; ui.selScene = p.scene; s0 = p.start; l0 = p.len; o0 = p.off; ax = 0f; dy = 0f },
+                onDragEnd = {
+                    if (dy != 0f) ui.dropTarget(ui.visible().filter { !it.isGroup }, t, p, dy, dens)?.let { p.track = it.first.id; p.scene = it.second; ui.selTrack = it.first.id; ui.selScene = it.second }
+                    dy = 0f; a.dropTrack = -1; ui.arrPush()
+                }, onDragCancel = { dy = 0f; a.dropTrack = -1 }) { ch, d ->
+                ch.consume(); ax += d.x
+                val ns = max(0f, snap(s0 + ax / dens.density / a.zoom)); val dl = ns - s0
+                p.start = ns; p.len = max(minSt(), l0 - dl); p.off = max(0f, o0 + dl)
+                dy += d.y; a.dropTrack = ui.dropTarget(ui.visible().filter { !it.isGroup }, t, p, dy, dens)?.first?.id ?: -1
+            }
+        }) {
         val alias = a.places.any { it !== p && it.track == p.track && it.scene == p.scene }
-        Text((if (alias) "∞ " else "") + (clip?.name?.ifEmpty { "Clip" } ?: "Clip") + (if (clip != null && clip.code.isNotEmpty()) " ⌁" else "") + (if (p.fade) " ⟋" else ""), color = Color.Black, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(3.dp))
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height; val hh = (14f * dens.density).coerceAtMost(h * 0.45f)
+            val bodyH = (h - hh).coerceAtLeast(4f); val midY = hh + bodyH * 0.5f
+            drawRect(Color.Black.copy(alpha = 0.22f), Offset.Zero, Size(w, hh))
+            // Форма волны для аудио-клипа
+            if (peaks != null && srcBeats > 0.05f) {
+                val cols = (w / (2.5f * dens.density)).toInt().coerceIn(8, 180)
+                val cw = w / cols
+                for (c in 0 until cols) {
+                    val beatPos = p.off + (c.toFloat() / cols) * p.len
+                    val localB = if (loopOn || MouseMods.ctrl) (beatPos % baseLen) else beatPos
+                    if (localB < 0f || localB > srcBeats) continue
+                    val bin = ((localB / srcBeats) * 64f).toInt().coerceIn(0, 63)
+                    val amp = maxOf(-peaks[bin * 2], peaks[bin * 2 + 1]).coerceIn(0.03f, 1f) * bodyH * 0.46f
+                    drawRect(Color.Black.copy(alpha = 0.48f), Offset(c * cw, midY - amp), Size((cw * 0.78f).coerceAtLeast(1.2f), amp * 2f))
+                }
+            }
+            // Мини-ноты для MIDI-клипа
+            if (midiNotes != null && baseLen > 0.05f) {
+                val nCnt = midiNotes.size / 4
+                var loP = 127f; var hiP = 0f
+                for (i in 0 until nCnt) { val pt = midiNotes[i * 4]; if (pt < loP) loP = pt; if (pt > hiP) hiP = pt }
+                val span = (hiP - loP).coerceAtLeast(12f)
+                val reps = if (loopOn) ((p.off + p.len) / baseLen).toInt() + 1 else 1
+                for (rep in 0 until reps) {
+                    val repOff = rep * baseLen - p.off
+                    for (i in 0 until nCnt) {
+                        val pt = midiNotes[i * 4]; val st = midiNotes[i * 4 + 1] + repOff; val du = midiNotes[i * 4 + 2]
+                        if (st + du <= 0f || st >= p.len) continue
+                        val x0 = (st.coerceAtLeast(0f) / p.len) * w
+                        val x1 = ((st + du).coerceAtMost(p.len) / p.len) * w
+                        val ny = hh + (1f - ((pt - loP) / span).coerceIn(0f, 1f)) * (bodyH - 4f) + 1f
+                        drawRect(Color.Black.copy(alpha = 0.65f), Offset(x0, ny), Size((x1 - x0).coerceAtLeast(2f), 2.5f))
+                    }
+                }
+            }
+            if (baseLen > 0.1f && p.len > baseLen + 0.05f) {
+                var b = baseLen - (p.off % baseLen)
+                while (b < p.len - 0.05f) { val x = (b / p.len) * w; drawLine(Color.Black.copy(alpha = 0.55f), Offset(x, hh), Offset(x, h), 1.2f); b += baseLen }
+            }
+            if (p.fade) { val fw = (14f * dens.density).coerceAtMost(w * 0.3f); drawLine(Color.White.copy(alpha = 0.75f), Offset(0f, h), Offset(fw, hh), 1.5f); drawLine(Color.White.copy(alpha = 0.75f), Offset(w - fw, hh), Offset(w, h), 1.5f) }
+        }
+        Text((if (alias) "∞ " else "") + (clip?.name?.ifEmpty { "Clip" } ?: "Clip") + (if (clip != null && clip.code.isNotEmpty()) " ⌁" else "") + (if (p.fade) " ⟋" else ""), color = Color.Black, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+        Box(Modifier.align(Alignment.CenterStart).width(8.dp).fillMaxHeight().background(if (hz == 1) Color.White.copy(alpha = 0.35f) else Color.Transparent).pointerInput(p, a.zoom) {
+            var s0 = 0f; var l0 = 0f; var o0 = 0f; var ax = 0f
+            detectDragGestures(onDragStart = { a.selPlace = p; s0 = p.start; l0 = p.len; o0 = p.off; ax = 0f }, onDragEnd = { ui.arrPush() }) { ch, d ->
+                ch.consume(); ax += d.x; val eb = s0 + l0; val ns = snap(s0 + ax / dens.density / a.zoom).coerceIn(0f, eb - minSt())
+                p.start = ns; p.len = eb - ns; p.off = max(0f, o0 + (ns - s0))
+            }
+        })
+        Box(Modifier.align(Alignment.CenterEnd).width(8.dp).fillMaxHeight().background(if (hz == 2) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.18f)).pointerInput(p, a.zoom) {
+            var l0 = 0f; var ax = 0f
+            detectDragGestures(onDragStart = { a.selPlace = p; l0 = p.len; ax = 0f }, onDragEnd = { ui.arrPush() }) { ch, d ->
+                ch.consume(); ax += d.x; var nl = snap(l0 + ax / dens.density / a.zoom)
+                if (MouseMods.ctrl && baseLen > 0.1f) {
+                    nl = max(1, (nl / baseLen).roundToInt()) * baseLen
+                } else if (!loopOn && clip?.type == 1) {
+                    val maxLen = max(minSt(), srcBeats - p.off)
+                    nl = nl.coerceAtMost(maxLen)
+                }
+                p.len = max(minSt(), nl)
+            }
+        })
         androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Edit Clip", fontSize = 12.sp) }, onClick = { menu = false; a.selPlace = p; ui.selTrack = t.id; ui.selScene = p.scene; ui.tab = 1 })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Toggle Fades", fontSize = 12.sp) }, onClick = { menu = false; p.fade = !p.fade; ui.arrPush() })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Copy", fontSize = 12.sp) }, onClick = { menu = false; a.selPlace = p; ui.arrCopySel() })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Paste (after)", fontSize = 12.sp) }, onClick = { menu = false; a.selPlace = p; ui.arrPaste() })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Repeat ×4", fontSize = 12.sp) }, onClick = { menu = false; a.selPlace = p; ui.arrRepeatSel(4) })
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Repeat ×16", fontSize = 12.sp) }, onClick = { menu = false; a.selPlace = p; ui.arrRepeatSel(16) })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Duplicate (after)", fontSize = 12.sp) }, onClick = { menu = false; a.places.add(Place(p.track, p.scene, p.start + p.len, p.len)); ui.arrPush() })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Create Alias", fontSize = 12.sp) }, onClick = { menu = false; a.places.add(Place(p.track, p.scene, p.start + p.len, p.len).also { it.off = p.off; it.fade = p.fade }); ui.arrPush() })
             if (alias) androidx.compose.material3.DropdownMenuItem(text = { Text("Make Unique", fontSize = 12.sp) }, onClick = { menu = false; ui.arrMakeUnique(t, p) })
@@ -320,13 +417,8 @@ private fun PlaceBlock(ui: UiState, t: TrackUi, p: Place, dens: androidx.compose
             androidx.compose.material3.DropdownMenuItem(text = { Text("Split at playhead", fontSize = 12.sp) }, onClick = { menu = false; ui.arrSplit(p, ui.snapBeat()) })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Delete", fontSize = 12.sp) }, onClick = { menu = false; if (a.selPlace === p) a.selPlace = null; a.places.remove(p); ui.arrPush() })
         }
-        // правый край: изменение длины
-        Box(Modifier.align(Alignment.CenterEnd).width(10.dp).fillMaxHeight().background(Color.Black.copy(alpha = 0.25f)).pointerInput(p, a.zoom) {
-            detectDragGestures(onDragEnd = { ui.arrPush() }) { ch, d -> ch.consume(); var l = p.len + d.x / dens.density / a.zoom; if (a.snap > 0f) l = (l / a.snap).roundToInt() * a.snap; p.len = max(a.snap.coerceAtLeast(0.25f), l) }
-        })
     }
 }
-
 fun UiState.arrSplit(p: Place, at: Float) {
     if (at <= p.start + 0.1f || at >= p.start + p.len - 0.1f) { message = "Split inside the block"; return }
     val q = Place(p.track, p.scene, at, p.start + p.len - at); q.off = p.off + (at - p.start); q.fade = arr.autoFade

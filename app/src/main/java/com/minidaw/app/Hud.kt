@@ -133,7 +133,7 @@ class HudState {
         Native.metersStats(stats)
         val db = 0.5f * (stats[6] + stats[7]); vuDb = if (db > vuDb) db else max(db, vuDb - 1.5f)
         val needSpec = layout == 3 || full || layout != 1 || sel == HudMod.SPECTRUM || sel == HudMod.SPECTROGRAM
-        if (needSpec && !freeze) { Native.metersSpectrum(spec, clearPeaks); clearPeaks = false; specText(); pushSg() }
+        if (needSpec && !freeze) { Native.metersSpectrum(spec, clearPeaks); clearPeaks = false; if (frame % 6 == 0) specText(); pushSg() }
         if (layout == 0 || (layout == 1 && sel == HudMod.SCOPE) || layout == 2 || (full && layout == 0)) Native.metersScope(scopeBuf, SC, 1024, periodsList[scopePeriods], scopeTrack, scopeInfo)
         if (layout == 0 || (layout == 1 && sel == HudMod.STEREO) || layout == 2) Native.metersVector(vx, vy, vb, VN, vecMode)
         waveN = Native.metersWave(wave, waveCols[waveSpeed]); if (waveMode == 1) Native.metersWaveSide(waveS, waveCols[waveSpeed])

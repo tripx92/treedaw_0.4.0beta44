@@ -206,6 +206,15 @@ fun TrackStatus(ui: UiState, t: TrackUi) {
     }
 }
 
+private object SesDrag {
+    var srcTrack by mutableIntStateOf(-1)
+    var srcScene by mutableIntStateOf(-1)
+    var dstTrack by mutableIntStateOf(-1)
+    var dstScene by mutableIntStateOf(-1)
+    var copyMode by mutableStateOf(false)
+    fun reset() { srcTrack = -1; srcScene = -1; dstTrack = -1; dstScene = -1; copyMode = false }
+}
+
 @Composable
 fun TrackColumn(ui: UiState, t: TrackUi, number: Int, vs: ScrollState, colW: Dp = COL_W) {
     Column(Modifier.width(colW).fillMaxHeight().padding(end = 1.dp)) {
@@ -249,15 +258,64 @@ fun ClipSlot(ui: UiState, t: TrackUi, s: Int) {
                 else drawPath(p, Color.Black.copy(alpha = 0.75f))
             }
         }
+        val isDragSrc = SesDrag.srcTrack == t.id && SesDrag.srcScene == s
+        val isDropDst = SesDrag.dstTrack == t.id && SesDrag.dstScene == s && !(SesDrag.srcTrack == t.id && SesDrag.srcScene == s)
+        val srcTrkObj = if (isDropDst) ui.track(SesDrag.srcTrack) else null
+        val canDrop = isDropDst && srcTrkObj != null && ui.clipFits(srcTrkObj, SesDrag.srcScene, t)
         Box(
             Modifier.weight(1f).fillMaxHeight().padding(start = 1.dp)
-                .background(if (clip.empty) Pal.panel else col.copy(alpha = if (playing) 1f else 0.72f))
-                .then(if (selected) Modifier.border(2.dp, Color.White) else Modifier)
-                .mouseButtons(onSecondary = { ui.selTrack = t.id; ui.selScene = s; if (!t.isGroup) menu = true }, hover = { _, _ -> Cursors.hand })   // ПКМ = долгое нажатие: меню слота
+                .background(when {
+                    isDragSrc -> col.copy(alpha = 0.35f)
+                    canDrop -> Pal.green.copy(alpha = 0.35f)
+                    isDropDst -> Pal.red.copy(alpha = 0.25f)
+                    clip.empty -> Pal.panel
+                    else -> col.copy(alpha = if (playing) 1f else 0.72f)
+                })
+                .then(when {
+                    canDrop -> Modifier.border(2.dp, Pal.green)
+                    isDropDst -> Modifier.border(2.dp, Pal.red)
+                    selected -> Modifier.border(2.dp, Color.White)
+                    else -> Modifier
+                })
+                .mouseButtons(onSecondary = { ui.selTrack = t.id; ui.selScene = s; if (!t.isGroup) menu = true }, hover = { _, _ -> Cursors.hand })
                 .pointerInput(t.id, s) {
                     detectTapGestures(onTap = { ui.selTrack = t.id; ui.selScene = s; if (!clip.empty) ui.showDetail = true },
                         onDoubleTap = { ui.selTrack = t.id; ui.selScene = s; LiveUi.openDetail(0) },
                         onLongPress = { ui.selTrack = t.id; ui.selScene = s; if (!t.isGroup) menu = true })
+                }
+                .pointerInput(t.id, s, clip.empty) {
+                    if (clip.empty || t.isGroup) return@pointerInput
+                    var acc = Offset.Zero
+                    androidx.compose.foundation.gestures.detectDragGestures(
+                        onDragStart = {
+                            acc = Offset.Zero
+                            SesDrag.srcTrack = t.id; SesDrag.srcScene = s
+                            SesDrag.dstTrack = t.id; SesDrag.dstScene = s
+                            SesDrag.copyMode = MouseMods.ctrl
+                            ui.selTrack = t.id; ui.selScene = s
+                        },
+                        onDragEnd = {
+                            val dt = ui.track(SesDrag.dstTrack)
+                            val ds = SesDrag.dstScene
+                            if (dt != null && ds in 0 until ui.sceneCount && !(dt.id == t.id && ds == s) && ui.clipFits(t, s, dt)) {
+                                ui.transferClip(t, s, dt, ds, copy = MouseMods.ctrl || SesDrag.copyMode)
+                                ui.selTrack = dt.id; ui.selScene = ds
+                            }
+                            SesDrag.reset()
+                        },
+                        onDragCancel = { SesDrag.reset() }
+                    ) { ch, drag ->
+                        ch.consume()
+                        acc += drag
+                        SesDrag.copyMode = MouseMods.ctrl
+                        val vis = ui.visible()
+                        val curTi = vis.indexOfFirst { it.id == t.id }
+                        val dCols = (acc.x / size.width.coerceAtLeast(40)).roundToInt()
+                        val dRows = (acc.y / size.height.coerceAtLeast(24)).roundToInt()
+                        val newTi = (curTi + dCols).coerceIn(0, (vis.size - 1).coerceAtLeast(0))
+                        SesDrag.dstTrack = vis.getOrNull(newTi)?.id ?: t.id
+                        SesDrag.dstScene = (s + dRows).coerceIn(0, ui.sceneCount - 1)
+                    }
                 }.padding(horizontal = 3.dp),
             contentAlignment = Alignment.CenterStart
         ) {

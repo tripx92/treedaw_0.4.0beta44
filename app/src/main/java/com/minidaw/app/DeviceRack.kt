@@ -361,7 +361,7 @@ private fun FxCard(ui: UiState, t: TrackUi, slot: Int) {
     val c = t.cfg; val type = c[17 + slot].toInt(); val on = c[21 + slot] > 0.5f
     val bindCol = if (ui.modBind >= 0) MOD_COLORS[ui.modBind] else null
     val p = FloatArray(8) { c[41 + slot * 8 + it] }
-    DeviceCard(if (type < 0) "FX ${slot + 1}" else Names.fx[type], if (type >= 0 && on) Pal.yellow else Pal.dim, Modifier.width(if (type == 22) 430.dp else if (type >= 19) 344.dp else 262.dp), header = {
+    DeviceCard(if (type < 0) "FX ${slot + 1}" else Names.fx[type], if (type >= 0 && on) Pal.yellow else Pal.dim, Modifier.width(if (type == 22 || type == 23) 430.dp else if (type >= 19) 344.dp else 262.dp), header = {
         Chooser(listOf("— empty —") + Names.fx, type + 1, { ui.setFxType(t, slot, it - 1) }, Modifier.width(104.dp))
         if (type >= 0) Btn("●", on, Modifier.width(30.dp).height(26.dp), Pal.green) { ui.bypassFx(t, slot, !on) }
     }) {
@@ -374,6 +374,7 @@ private fun FxCard(ui: UiState, t: TrackUi, slot: Int) {
         if (type == 20) MorphRackPanel(ui, t, slot, p)
         if (type == 21) BeatRepeatPanel(ui, t, slot, p)
         if (type == 22) VocalStripPanel(ui, t, slot)
+        if (type == 23) Eq8Panel(ui, t, slot)
         val names = Names.fxParams.getOrNull(type) ?: emptyList()
         KnobRows(names.size, 4) { i ->
             val v = p[i]; val set = { x: Float -> ui.setFx(t, slot, i, x) }
