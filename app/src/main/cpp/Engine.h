@@ -2,6 +2,7 @@
 #pragma once
 #include "Harmony.h"
 #include "ClipEnv.h"
+#include "StepSeq.h"
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -44,7 +45,7 @@ enum Op {
     OP_ARR_PUT = 80, OP_ARR_ON, OP_ARR_REC, OP_SEEK, OP_WARP_MK, OP_INST_SLICES, OP_INST_TABLE,
     OP_MASTER_FX = 120,   // a = 0 клиппер / 1 лимитер, b = индекс параметра, f1 = значение
     OP_SEC_PUT, OP_SEC_ON, OP_SEC_LAUNCH, OP_SEC_QUEUE, OP_SEC_BRANCH, OP_SEC_FILL, OP_SEC_STOP, OP_CLIP_TR, OP_CLIP_ENV_PUT, OP_ARR_BACK, OP_ARR_PUNCH,
-    OP_HARM_SET = 132, OP_HARM_PAD   // a = дорожка, b = параметр / пэд, c = 1 нажать / 0 отпустить (пэд), f1 = значение
+    OP_HARM_SET = 132, OP_HARM_PAD, OP_ARR_LOOP, OP_SEQ_SET   // a = дорожка, b = параметр / пэд, c = 1 нажать / 0 отпустить (пэд), f1 = значение
 };
 
 // ---- Arrangement: размещение клипов на линейном таймлайне + кривые автоматизации
@@ -88,6 +89,7 @@ struct ClipCfg {
     uint8_t envShape = 0; float envDepth = 1.f;   // огибающая громкости внутри клипа (0 выкл, см. clipEnvGain)
     SampleData* sample = nullptr;
     NoteList* notes = nullptr;
+    stq::Seq* seq = nullptr;     // Step Sequencer клип: MIDI-клип (type 2) с пустым NoteList и сеткой шагов вместо нот
     cenv::Set* env = nullptr;   // огибающие клипа (владеет клип; меняется только командой OP_CLIP_ENV_PUT)
 };
 
@@ -188,6 +190,12 @@ public:
     bool setClipAudio(int t, int s, const float* interleaved, int frames, int ch, int rate, float bars);
     bool setClipNotes(int t, int s, const float* data, int count, float lenBeats);
     int getNotes(int t, int s, float* out, int cap);
+    // Step Sequencer клип (Live 13): UI-поток создаёт/преобразует клип, правки шагов идут командой OP_SEQ_SET
+    bool seqPut(int t, int s, const float* packed, float lenBeats);   // packed: stq::pack(); nullptr = стартовый рисунок
+    bool seqFromNotes(int t, int s);   // MIDI -> Step Sequencer (до 16 высот)
+    bool seqToNotes(int t, int s);     // Step Sequencer -> обычные ноты
+    int seqGet(int t, int s, float* out, int cap);   // 0 - клип не секвенсорный
+    void seqSet(int t, int s, int packed, float v) { cmd(OP_SEQ_SET, t, s, packed, v, 0, nullptr); }
     int captureGet(int trk, float* out, int cap, float* lenBeats);
     int harmLast(int trk, int* out, int cap);   // последний аккорд Harmony Engine дорожки (для детектора в UI; чтение без блокировок)   // Capture MIDI: ноты дорожки из кольца последних 256 событий
     bool swapClips(int t, int s, int t2, int s2);   // UI-поток: меняет содержимое двух слотов местами (пустой слот тоже допустим)
@@ -316,6 +324,7 @@ private:
     std::vector<float> dlyBuf; float pdcM = 0.f;
     static constexpr int FMT_POOL = 8; std::unique_ptr<fmt::Proc> fmtPool[FMT_POOL]; int fmtOwner[FMT_POOL];   // обработчики формант Complex Pro (выделены в конструкторе)
     void recalcPdc();
+    bool loopOn = false; float loopS = 0.f, loopE = 16.f;   // Loop Selection Arrangement: при достижении loopE playhead возвращается на loopS
     bool punchOn = false; float punchIn = 0.f, punchOut = 0.f; double punchPrev = -1.0;   // Punch In/Out: запись Arrangement только внутри [in, out]
     void arrEmit(int t, int slot, double b) { if (punchOn && (b < punchIn - 1e-6 || b > punchOut + 1e-6)) return; ArrEv e{t, slot, (float)b}; arrEv.push(e); }
     void punchStep(double b0, double b1);

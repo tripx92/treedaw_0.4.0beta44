@@ -21,7 +21,7 @@ Engine::Engine() {
 Engine::~Engine() {
     for (int t = 0; t < MAX_TRACKS; t++) for (int s = 0; s < WT_SLOTS; s++) { wtRelease(uiTab[t][s]); uiTab[t][s] = nullptr; }
     for (int t = 0; t < MAX_TRACKS; t++) {
-        for (int s = 0; s < MAX_SCENES; s++) { sampleRelease(clips[t][s].sample); delete clips[t][s].notes; }
+        for (int s = 0; s < MAX_SCENES; s++) { sampleRelease(clips[t][s].sample); delete clips[t][s].notes; delete clips[t][s].seq; }
         delete trk[t].inst; for (auto* f : trk[t].fx) delete f; sampleRelease(trk[t].recBuf);
     }
     delete arr; delete sec;
@@ -47,6 +47,7 @@ void Engine::drainRetired() {
         switch (r.kind) {
             case 1: sampleRelease((SampleData*)r.p); break;
             case 2: delete (NoteList*)r.p; break;
+            case 21: delete (stq::Seq*)r.p; break;
             case 3: delete (Instrument*)r.p; break;
             case 4: delete (Effect*)r.p; break;
             case 5: delete (ClipCfg*)r.p; break;
@@ -86,7 +87,7 @@ void Engine::applyCmd(const Cmd& c) {
         case OP_LAUNCH_SCENE: for (int t = 0; t < MAX_TRACKS; t++) if (trk[t].exists) markTaken(t); if (!playing) { playing = true; lastQ = -1; lastBi = -1; } launchScene(c.a, c.b != 0, nullptr); break;
         case OP_TRK_CREATE: case OP_TRK_DELETE: {
             int t = c.a; if (t < 0 || t >= MAX_TRACKS) break;
-            for (int s = 0; s < MAX_SCENES; s++) { retire(1, clips[t][s].sample); retire(2, clips[t][s].notes); retire(20, clips[t][s].env); clips[t][s] = ClipCfg(); }
+            for (int s = 0; s < MAX_SCENES; s++) { retire(1, clips[t][s].sample); retire(2, clips[t][s].notes); retire(21, clips[t][s].seq); retire(20, clips[t][s].env); clips[t][s] = ClipCfg(); }
             retire(3, trk[t].inst); for (auto* f : trk[t].fx) retire(4, f); retire(1, trk[t].recBuf);
             trk[t] = Track(); resetTrackRT(t);
             if (c.op == OP_TRK_CREATE) { trk[t].exists = true; trk[t].type = (uint8_t)c.b; trk[t].parent = c.c; }
@@ -213,16 +214,16 @@ void Engine::applyCmd(const Cmd& c) {
             if (!okT(c.a) || c.b < 0 || c.b >= MAX_SCENES) break;
             ClipCfg& k = clips[c.a][c.b];
             if (rt[c.a].playing == c.b) stopNow(c.a);
-            retire(1, k.sample); retire(2, k.notes); retire(20, k.env); k = ClipCfg(); clipRev++;
+            retire(1, k.sample); retire(2, k.notes); retire(21, k.seq); retire(20, k.env); k = ClipCfg(); clipRev++;
             break;
         }
         case OP_CLIP_PUT: {
             ClipCfg* n = (ClipCfg*)c.ptr;
             if (!n) break;
-            if (!okT(c.a) || c.b < 0 || c.b >= MAX_SCENES) { sampleRelease(n->sample); delete n->notes; retire(20, n->env); n->sample = nullptr; n->notes = nullptr; n->env = nullptr; retire(5, n); break; }
+            if (!okT(c.a) || c.b < 0 || c.b >= MAX_SCENES) { sampleRelease(n->sample); delete n->notes; delete n->seq; retire(20, n->env); n->sample = nullptr; n->notes = nullptr; n->seq = nullptr; n->env = nullptr; retire(5, n); break; }
             ClipCfg& k = clips[c.a][c.b];
             if (rt[c.a].playing == c.b && k.type != n->type) stopNow(c.a);
-            retire(1, k.sample); retire(2, k.notes); retire(20, k.env);
+            retire(1, k.sample); retire(2, k.notes); retire(21, k.seq); retire(20, k.env);
             k = *n; retire(5, n); clipRev++;
             break;
         }
@@ -305,6 +306,8 @@ void Engine::applyCmd(const Cmd& c) {
             break;
         }
         case OP_ARR_BACK: arrBack(); break;
+        case OP_SEQ_SET: if (okT(c.a) && c.b >= 0 && c.b < MAX_SCENES && clips[c.a][c.b].seq) { stq::apply(*clips[c.a][c.b].seq, c.c, c.f1); clipRev++; } break;
+        case OP_ARR_LOOP: loopOn = c.a != 0; loopS = std::max(0.f, std::round(c.f1 * 4.f) * 0.25f); loopE = std::max(loopS + 0.25f, std::round(c.f2 * 4.f) * 0.25f); break;
         case OP_ARR_PUNCH: punchOn = c.a != 0; punchIn = c.f1; punchOut = std::max(c.f1 + 0.25f, c.f2); punchPrev = -1.0; break;
         case OP_SEEK:
             beat = std::max(0.0, (double)c.f1); lastQ = -1; lastBi = -1; arrPrev = -1.0;
@@ -517,7 +520,7 @@ void Engine::finalizeRec(int t) {
     ClipCfg nc; nc.type = 1; nc.sample = T.recBuf; nc.lenBeats = (float)len; nc.srcBpm = (float)(60.0 * len * SR / std::max(1, R.recPos));
     nc.sample->frames = R.recPos; nc.warpMode = WM_COMPLEX;
     T.recBuf = nullptr;
-    retire(1, clips[t][slot].sample); retire(2, clips[t][slot].notes); retire(20, clips[t][slot].env); clips[t][slot].env = nullptr;
+    retire(1, clips[t][slot].sample); retire(2, clips[t][slot].notes); retire(21, clips[t][slot].seq); retire(20, clips[t][slot].env); clips[t][slot].env = nullptr;
     clips[t][slot] = nc;
     R.recState = 0; clipRev++;
     startClip(t, slot, LG_OFF); R.fadeIn = 1.f;
@@ -621,6 +624,10 @@ void Engine::runFrames(float* out, int frames, const float* in, int inCh) {
 
 void Engine::processChunk(int n, const float* inL, const float* inR, float* outL, float* outR) {
     bool off = offline.load(); capClock += (double)n / SR;
+    if (playing && loopOn && !off && (arrOn || arrRec) && beat >= (double)loopE - 1e-7) {   // зацикливание выделения: чанк не пересекает границу, т.к. loopE кратен 1/4 доли
+        beat = (double)loopS + (beat - (double)loopE); lastQ = -1; lastBi = -1; arrPrev = -1.0; punchPrev = -1.0;
+        for (int t = 0; t < MAX_TRACKS; t++) if (trk[t].exists) stopNow(t);
+    }
     if (playing && sec && secOn) { double b1s = beat + (double)n * bpm / (60.0 * SR); sectionStep(beat, b1s); }
     if (playing && arrRec && punchOn) punchStep(beat, beat + (double)n * bpm / (60.0 * SR));
     if (playing && arr && arrOn && !arrRec) { double b1 = beat + (double)n * bpm / (60.0 * SR); arrangementStep(beat, b1); applyAutomation(beat); }
@@ -743,6 +750,7 @@ ClipCfg* Engine::newCfgFrom(int t, int s) {
     ClipCfg* n = new ClipCfg(clips[t][s]);
     if (n->sample) n->sample->refs++;
     if (n->env) n->env = new cenv::Set(*n->env);
+    if (n->seq) n->seq = new stq::Seq(*n->seq);
     if (n->notes) {
         NoteList* nl = new NoteList(); int cnt = std::min(MAX_NOTES, n->notes->count.load());
         std::memcpy(nl->n, n->notes->n, sizeof(NoteEv) * cnt); nl->count.store(cnt); n->notes = nl;
@@ -866,7 +874,7 @@ int Engine::getTransients(int t, int s, float* out, int cap) {
 bool Engine::setClipNotes(int t, int s, const float* d, int count, float lenBeats) {
     if (t < 0 || t >= MAX_TRACKS || s < 0 || s >= MAX_SCENES) return false;
     ClipCfg* cfg = new ClipCfg();
-    if (clips[t][s].type == 2) { *cfg = clips[t][s]; cfg->sample = nullptr; cfg->notes = nullptr; }
+    if (clips[t][s].type == 2) { *cfg = clips[t][s]; cfg->sample = nullptr; cfg->notes = nullptr; cfg->seq = nullptr; if (cfg->env) cfg->env = new cenv::Set(*cfg->env); }   // env клонируем: старый набор уходит в retire при OP_CLIP_PUT
     cfg->type = 2; cfg->lenBeats = std::max(0.25f, lenBeats);
     NoteList* nl = new NoteList(); count = std::min(count, MAX_NOTES);
     for (int i = 0; i < count; i++) nl->n[i] = NoteEv{d[i * 4], d[i * 4 + 1], (uint8_t)d[i * 4 + 2], (uint8_t)d[i * 4 + 3]};
@@ -876,7 +884,38 @@ bool Engine::setClipNotes(int t, int s, const float* d, int count, float lenBeat
     return true;
 }
 
+bool Engine::seqPut(int t, int s, const float* packed, float lenBeats) {
+    if (t < 0 || t >= MAX_TRACKS || s < 0 || s >= MAX_SCENES) return false;
+    ClipCfg* cfg = new ClipCfg();
+    if (clips[t][s].type == 2) { *cfg = clips[t][s]; cfg->sample = nullptr; cfg->notes = nullptr; cfg->seq = nullptr; if (clips[t][s].env) cfg->env = new cenv::Set(*clips[t][s].env); }
+    cfg->type = 2; cfg->lenBeats = std::max(0.25f, std::min(512.f, lenBeats));
+    cfg->notes = new NoteList(); cfg->seq = new stq::Seq();
+    if (packed) stq::unpack(packed, *cfg->seq); else stq::defaultSeq(*cfg->seq);
+    cmd(OP_CLIP_PUT, t, s, 0, 0, 0, cfg);
+    return true;
+}
+bool Engine::seqFromNotes(int t, int s) {
+    if (t < 0 || t >= MAX_TRACKS || s < 0 || s >= MAX_SCENES || clips[t][s].type != 2 || clips[t][s].seq || !clips[t][s].notes) return false;
+    const NoteList* nl = clips[t][s].notes; int n = std::min(nl->count.load(), MAX_NOTES); std::vector<float> d(n * 4);
+    const float st = clips[t][s].startBeat;
+    for (int i = 0; i < n; i++) { d[i * 4] = nl->n[i].start - st; d[i * 4 + 1] = nl->n[i].len; d[i * 4 + 2] = nl->n[i].pitch; d[i * 4 + 3] = nl->n[i].vel; }
+    std::vector<float> pk(stq::packedSize()); stq::Seq q; stq::fromNotes(d.data(), n, std::max(0.25f, clips[t][s].lenBeats), q); stq::pack(q, pk.data());
+    return seqPut(t, s, pk.data(), clips[t][s].lenBeats);
+}
+bool Engine::seqToNotes(int t, int s) {
+    if (t < 0 || t >= MAX_TRACKS || s < 0 || s >= MAX_SCENES || !clips[t][s].seq) return false;
+    std::vector<float> d(MAX_NOTES * 4); const float len = std::max(0.25f, clips[t][s].lenBeats);
+    int n = stq::toNotes(*clips[t][s].seq, len, d.data(), MAX_NOTES);
+    return setClipNotes(t, s, d.data(), n, len);
+}
+int Engine::seqGet(int t, int s, float* out, int cap) {
+    if (t < 0 || t >= MAX_TRACKS || s < 0 || s >= MAX_SCENES || !clips[t][s].seq || cap < stq::packedSize()) return 0;
+    stq::pack(*clips[t][s].seq, out); return stq::packedSize();
+}
+
 int Engine::getNotes(int t, int s, float* out, int cap) {
+    if (t >= 0 && t < MAX_TRACKS && s >= 0 && s < MAX_SCENES && clips[t][s].seq)   // Step Sequencer: потребители нот (экспорт .mid, миникарта, сохранение) получают развёрнутый рисунок
+        return stq::toNotes(*clips[t][s].seq, std::max(0.25f, clips[t][s].lenBeats), out, std::min(MAX_NOTES, cap / 4));
     if (t < 0 || t >= MAX_TRACKS || s < 0 || s >= MAX_SCENES || clips[t][s].type != 2 || !clips[t][s].notes) return 0;
     NoteList* nl = clips[t][s].notes; int n = std::min(nl->count.load(), cap / 4);
     for (int i = 0; i < n; i++) { out[i * 4] = nl->n[i].start; out[i * 4 + 1] = nl->n[i].len; out[i * 4 + 2] = nl->n[i].pitch; out[i * 4 + 3] = nl->n[i].vel; }
@@ -891,7 +930,7 @@ bool Engine::getClipInfo(int t, int s, float* o) {
     o[8] = c.warpMode; o[9] = c.launchMode; o[10] = c.legato; o[11] = c.launchQ; o[12] = c.actA; o[13] = c.actB; o[14] = c.chance; o[15] = c.repeats;
     o[16] = c.releaseAct; o[17] = c.loop ? 1.f : 0.f; o[18] = c.reverse ? 1.f : 0.f; o[19] = c.detune;
     o[20] = c.envShape; o[21] = c.envDepth; o[22] = c.loopStart; o[23] = c.fadeMs; o[24] = c.fadeInMs; o[25] = c.loopEnd;
-    o[26] = c.beatsEnv; o[27] = c.beatsMode; o[28] = c.formants; o[29] = c.proEnv;
+    o[26] = c.beatsEnv; o[27] = c.beatsMode; o[28] = c.formants; o[29] = c.proEnv; o[30] = c.seq ? 1.f : 0.f; o[31] = c.seq ? (float)c.seq->nLanes : 0.f;
     return true;
 }
 

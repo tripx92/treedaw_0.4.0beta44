@@ -344,6 +344,19 @@ JF(jboolean, setClipNotes)(JNIEnv* env, jobject, jint t, jint s, jfloatArray dat
     if (!gEngine) return JNI_FALSE;
     FA d(env, data); return gEngine->setClipNotes(t, s, d.p, count, len) ? JNI_TRUE : JNI_FALSE;
 }
+JF(jboolean, seqPut)(JNIEnv* env, jobject, jint t, jint s, jfloatArray data, jfloat len) {
+    if (!gEngine) return JNI_FALSE;
+    if (!data) return gEngine->seqPut(t, s, nullptr, len) ? JNI_TRUE : JNI_FALSE;
+    if (env->GetArrayLength(data) < stq::packedSize()) return JNI_FALSE;
+    FA d(env, data); return gEngine->seqPut(t, s, d.p, len) ? JNI_TRUE : JNI_FALSE;
+}
+JF(jboolean, seqFromNotes)(JNIEnv*, jobject, jint t, jint s) { return gEngine && gEngine->seqFromNotes(t, s) ? JNI_TRUE : JNI_FALSE; }
+JF(jboolean, seqToNotes)(JNIEnv*, jobject, jint t, jint s) { return gEngine && gEngine->seqToNotes(t, s) ? JNI_TRUE : JNI_FALSE; }
+JF(jint, seqGet)(JNIEnv* env, jobject, jint t, jint s, jfloatArray out) {
+    if (!gEngine || !out) return 0;
+    FA o(env, out); return gEngine->seqGet(t, s, o.p, env->GetArrayLength(out));
+}
+JF(void, seqSet)(JNIEnv*, jobject, jint t, jint s, jint packed, jfloat v) { if (gEngine) gEngine->seqSet(t, s, packed, v); }
 JF(jint, getNotes)(JNIEnv* env, jobject, jint t, jint s, jfloatArray out) {
     if (!gEngine) return 0;
     FA o(env, out); return gEngine->getNotes(t, s, o.p, env->GetArrayLength(out));
@@ -442,6 +455,7 @@ JF(jboolean, arrPut)(JNIEnv* env, jobject, jfloatArray places, jint nPlaces, jfl
     if (!gEngine) return JNI_FALSE;
     FA p(env, places), l(env, lanes); return gEngine->setArrangement(p.p, nPlaces, l.p, laneFloats) ? JNI_TRUE : JNI_FALSE;
 }
+JF(void, arrLoop)(JNIEnv*, jobject, jboolean on, jfloat s, jfloat e) { if (gEngine) gEngine->cmd(OP_ARR_LOOP, on == JNI_TRUE ? 1 : 0, 0, 0, s, e, nullptr); }
 JF(void, arrPunch)(JNIEnv*, jobject, jboolean on, jfloat in, jfloat out) { if (gEngine) gEngine->cmd(OP_ARR_PUNCH, on == JNI_TRUE ? 1 : 0, 0, 0, in, out, nullptr); }
 JF(void, arrBack)(JNIEnv*, jobject) { if (gEngine) gEngine->cmd(OP_ARR_BACK, 0, 0, 0, 0, 0, nullptr); }
 JF(jlong, arrTaken)(JNIEnv*, jobject) { return gEngine ? (jlong)gEngine->arrTakenBits() : 0; }

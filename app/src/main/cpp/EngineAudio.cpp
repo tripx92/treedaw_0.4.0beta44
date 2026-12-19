@@ -141,13 +141,13 @@ void Engine::scheduleMidi(int t, int n) {
     while (remain > 1e-12 && guard++ < 8) {
         if (R.playing < 0) return;
         ClipCfg& c = clips[t][R.playing];
-        if (c.type != 2 || !c.notes) return;
+        if (c.type != 2 || (!c.notes && !c.seq)) return;
         double len = clipEndBeat(c), s0 = R.clipBeat;
         if (s0 >= len - 1e-12) { if (!handleWrap(t)) return; continue; }
         double s1 = std::min(len, s0 + remain);
         const double st = std::max(0.f, c.startBeat);   // Start: смещение в нотах; время клипа 0 = нота на позиции Start
         const bool grooving = swingPct > 50.f || (grooveAmt > 0.f && grooveIdx > 0);
-        int cnt = c.notes->count.load(std::memory_order_acquire);
+        int cnt = c.seq ? 0 : c.notes->count.load(std::memory_order_acquire);
         int tr = (int)c.transpose + (c.env ? (int)std::lround(std::max(-48.f, std::min(48.f, cenv::sum(c.env, cenv::T_TRANSPOSE, s0)))) : 0); const float vsc = std::min(4.f, std::pow(10.f, c.gainDb / 20.f));   // Gain клипа = масштаб velocity
         for (int i = 0; i < cnt; i++) {
             const NoteEv& e = c.notes->n[i];
@@ -159,6 +159,15 @@ void Engine::scheduleMidi(int t, int n) {
                 { const float vv = std::min(1.f, e.vel / 127.f * vsc * gvm); emitNoteOn(t, p, vv); R.lastVel = vv; }
                 R.noteHeld[p] = true; R.noteOff[p] = (float)std::min(len, es + e.len);
             }
+        }
+        if (c.seq) {   // Step Sequencer: ноты порождаются сеткой шагов (у него собственный свинг, общий Groove не применяется)
+            const uint32_t seed = 0x9E3779B1u * (uint32_t)(t + 1);
+            stq::collect(*c.seq, s0 + st, s1 + st, len + st, seed, [&]() { return rng.uni(); }, [&](int pit, int vel, double ts, double te) {
+                const double es = ts - st; const int p = std::max(0, std::min(127, pit + tr));
+                if (R.noteHeld[p]) emitNoteOff(t, p);
+                const float vv = std::min(1.f, vel / 127.f * vsc); emitNoteOn(t, p, vv); R.lastVel = vv;
+                R.noteHeld[p] = true; R.noteOff[p] = (float)std::min(len, es + (te - ts));
+            });
         }
         for (int p = 0; p < 128; p++) if (R.noteHeld[p] && R.noteOff[p] <= s1 + 1e-9) { emitNoteOff(t, p); R.noteHeld[p] = false; }
         remain -= (s1 - s0); R.clipBeat = s1;
