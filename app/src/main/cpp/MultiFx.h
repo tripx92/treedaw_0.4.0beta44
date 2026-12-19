@@ -4,6 +4,7 @@
 #include "Effects.h"
 #include "StageFx.h"
 #include "VocalStrip.h"
+#include "Eq8.h"
 
 namespace mdaw {
 
@@ -205,6 +206,7 @@ inline Effect* makeEffect(int type) {
         case 19: e = new FxDisperser(); break; case 20: e = new FxMorphRack(); break;
         case 21: e = new FxBeatRepeat(); break;
         case 22: e = new FxVocalStrip(); break;
+        case 23: e = new FxEq8(); break;
         default: return nullptr;
     }
     e->type = type;
