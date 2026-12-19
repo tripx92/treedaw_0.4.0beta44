@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.onExternalDrag
+import androidx.compose.ui.DragData
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +23,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 
 /** Точка входа TreeDAW Desktop (Compose Multiplatform): окно 1440x900, нативная библиотека libminidaw (-Djava.library.path), состояние в ~/.treedaw. */
+@OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     installVideoFrameDecoder()
     application {
@@ -36,16 +40,21 @@ fun main() {
                     Key.Z -> { if (e.isShiftPressed) ui.redo() else ui.undo(); true }
                     Key.Y -> { ui.redo(); true }
                     Key.F -> { ui.showBrowser = true; true }
-                    else -> false
+                    else -> ui.handleShortcut(e)
                 } else when (e.key) {
                     Key.Spacebar -> { ui.togglePlay(); true }
                     Key.F1 -> { Help.on = !Help.on; true }
                     Key.Escape -> if (ui.hud.full) { ui.hud.full = false; true } else false
-                    else -> false
+                    else -> ui.handleShortcut(e)
                 }
-            }) {
+            },
+            onPreviewKeyEvent = { e -> e.type == KeyEventType.KeyDown && e.key == Key.Tab && ui.handleShortcut(e) }   // Tab иначе уходит в обход фокуса Compose
+        ) {
             // Широкий монитор: интерфейс масштабируется (1.0 при ширине <= 1500 dp, до 1.5x), иначе дорожки жмутся к левому краю
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize().onExternalDrag(onDrop = { st ->
+                val d = st.dragData
+                if (d is DragData.FilesList) ui.dropFiles(d.readFiles().mapNotNull { u -> runCatching { java.io.File(java.net.URI(u)) }.getOrNull() })
+            })) {
                 val base = LocalDensity.current
                 val s = (maxWidth.value / 1500f).coerceIn(1f, 1.5f)
                 CompositionLocalProvider(LocalDensity provides Density(base.density * s, base.fontScale)) {
