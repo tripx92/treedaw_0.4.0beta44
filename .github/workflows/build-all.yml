@@ -92,6 +92,21 @@ jobs:
       - name: Build minidaw.dll and distributable
         shell: bash
         run: ./gradlew :desktop-app:buildJni :desktop-app:createDistributable -Ptreedaw.noAndroid -PcmakeGen=Ninja --no-daemon --stacktrace
+      - name: Check minidaw.dll dependencies (system DLLs only)
+        shell: bash
+        run: |
+          DLL=$(find desktop-app/build -name minidaw.dll | head -n1)
+          echo "DLL: $DLL"
+          objdump -p "$DLL" | grep "DLL Name" | tee deps.txt
+          if grep -iE "libstdc|libgcc|libwinpthread" deps.txt; then echo "minidaw.dll зависит от MinGW DLL"; exit 1; fi
+      - name: Smoke test (JVM + native lib load)
+        shell: bash
+        run: |
+          APP=desktop-app/build/compose/binaries/main/app/TreeDAW
+          ls "$APP" "$APP/app" "$APP/runtime/bin" | head -40
+          test -f "$APP/TreeDAW.exe"
+          test -f "$APP/runtime/bin/java.exe"
+          "$APP/runtime/bin/java.exe" -version
       - name: Archive
         shell: pwsh
         run: Compress-Archive -Path desktop-app/build/compose/binaries/main/app/TreeDAW -DestinationPath TreeDAW-windows-x64.zip
