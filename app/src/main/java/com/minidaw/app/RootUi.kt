@@ -64,7 +64,7 @@ fun Root(ui: UiState) {
         }
     }
     // Опрос движка ~30 Гц (а не на каждом кадре 60-120 Гц): меньше перекомпоновок и нагрузки на CPU. Анализаторы - ~15 Гц и только при открытой панели TEL.
-    LaunchedEffect(Unit) { var n = 0; while (true) { kotlinx.coroutines.delay(33); ui.poll(); ui.arrPollEvents(); ui.treePoll(); if ((ui.hudOpen || ui.hud.full) && (n++ and 1) == 0) { ui.hud.selId = ui.selTrack; ui.hud.update() } } }
+    LaunchedEffect(Unit) { while (true) { val open = ui.hudOpen || ui.hud.full; kotlinx.coroutines.delay(if (open) 16 else 33); ui.poll(); ui.arrPollEvents(); ui.treePoll(); if (open) { ui.hud.selId = ui.selTrack; ui.hud.update() } } }
     LaunchedEffect(ui.hudOpen, ui.hud.full) { Native.analyzerEnable(ui.hudOpen || ui.hud.full) }
     val narrowRoot = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 640
     LaunchedEffect(ui.showDetail) { if (ui.showDetail) {
