@@ -151,7 +151,15 @@ public:
 #define MA_NO_DECODING
 #define MA_NO_ENCODING
 #define MINIAUDIO_IMPLEMENTATION
+// MA_FILENO_PATCH
+#ifdef __APPLE__
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include <cstdio>
+#endif
 #include "miniaudio.h"
+
 #endif
 class AudioIO {
 public:
