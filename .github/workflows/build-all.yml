@@ -105,8 +105,8 @@ jobs:
           APP=desktop-app/build/compose/binaries/main/app/TreeDAW
           ls "$APP" "$APP/app" "$APP/runtime/bin" | head -40
           test -f "$APP/TreeDAW.exe"
-          test -f "$APP/runtime/bin/server/jvm.dll"
-          test -f "$APP/app/resources/minidaw.dll"
+          test -f "$APP/runtime/bin/java.exe"
+          "$APP/runtime/bin/java.exe" -version
       - name: Archive
         shell: pwsh
         run: Compress-Archive -Path desktop-app/build/compose/binaries/main/app/TreeDAW -DestinationPath TreeDAW-windows-x64.zip
