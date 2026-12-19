@@ -357,17 +357,17 @@ private fun DrawScope.drawSpectrum(h: HudState, detail: Boolean) {
     for (i in 0 until n) { val x = (i + 0.5f) / n * w; val y = yOf(s[i]); fill.lineTo(x, y); if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
         val yp = yOf(s[n + i]); if (i == 0) hold.moveTo(x, yp) else hold.lineTo(x, yp) }
     fill.lineTo(w, ht); fill.close()
-    if (h.fill) drawPath(fill, HPal.orange.copy(alpha = 0.18f)); drawPath(hold, Color.White.copy(alpha = 0.35f), style = Stroke(1f)); drawPath(line, HPal.orange, style = Stroke(1.5f))
+    if (h.fill) drawPath(fill, HPal.orange.copy(alpha = 0.18f)); drawPath(hold, Color.White.copy(alpha = 0.35f), style = Stroke(1f)); drawPath(line, HPal.orange, style = Stroke(1.35f * density))
     if (h.specChannel == 5) {   // M + S: вторая кривая (Side) другим цветом, полупрозрачная
         val sf = h.pth(3); val sl = h.pth(4); sf.moveTo(0f, ht)
         for (i in 0 until n) { val x = (i + 0.5f) / n * w; val y = yOf(s[3 * n + 5 + i]); sf.lineTo(x, y); if (i == 0) sl.moveTo(x, y) else sl.lineTo(x, y) }
-        sf.lineTo(w, ht); sf.close(); drawPath(sf, SIDE_COLOR.copy(alpha = 0.16f)); drawPath(sl, SIDE_COLOR.copy(alpha = 0.9f), style = Stroke(1.5f))
+        sf.lineTo(w, ht); sf.close(); drawPath(sf, SIDE_COLOR.copy(alpha = 0.16f)); drawPath(sl, SIDE_COLOR.copy(alpha = 0.9f), style = Stroke(1.35f * density))
         if (detail) { label("MID", 6f, 12f, HPal.orange); label("SIDE", 40f, 12f, SIDE_COLOR) }
     }
     if (s[3 * n + 4] > 0.5f) {   // целевая кривая: форма из файла/снимка, сдвинута к среднему уровню текущего спектра
         var m = 0f; var c = 0; for (i in 0 until n) if (s[i] > -100f) { m += s[i]; c++ }; val off = if (c > 0) m / c else -40f
         val tp = h.pth(5); for (i in 0 until n) { val x = (i + 0.5f) / n * w; val y = yOf(s[2 * n + i] + off); if (i == 0) tp.moveTo(x, y) else tp.lineTo(x, y) }
-        drawPath(tp, HPal.yellow, style = Stroke(1.5f))
+        drawPath(tp, HPal.yellow, style = Stroke(1.35f * density))
     }
     if (h.touchHz > 0f) {   // тап по графику: частота, нота и уровень в точке касания
         val xx = (ln(h.touchHz / 20.0) / ln(1000.0) * w).toFloat(); drawLine(Color.White.copy(alpha = 0.6f), Offset(xx, 0f), Offset(xx, ht), 1f)
@@ -436,7 +436,7 @@ private fun DrawScope.drawScope(h: HudState) {
     val pl = h.pth(6); val pr = h.pth(7)
     for (i in 0 until n) { val x = w * i / (n - 1f); val g = (1 shl h.scopeGain).toFloat(); val yl = ht / 2 - (h.scopeBuf[i] * g).coerceIn(-1f, 1f) * ht * 0.45f; val yr = ht / 2 - (h.scopeBuf[n + i] * g).coerceIn(-1f, 1f) * ht * 0.45f
         if (i == 0) { pl.moveTo(x, yl); pr.moveTo(x, yr) } else { pl.lineTo(x, yl); pr.lineTo(x, yr) } }
-    drawPath(pl, HPal.orange, style = Stroke(1.5f)); drawPath(pr, HPal.green.copy(alpha = 0.7f), style = Stroke(1f))
+    drawPath(pl, HPal.orange, style = Stroke(1.35f * density)); drawPath(pr, HPal.green.copy(alpha = 0.7f), style = Stroke(1f))
 }
 
 /** Стереометр: точки окрашены по доминирующей полосе (низ - красный, середина - зелёный, верх - синий). */
@@ -444,11 +444,13 @@ private fun DrawScope.drawStereo(h: HudState, detail: Boolean) {
     val bar = if (detail) 10f else 0f
     val cx = size.width / 2; val cy = (size.height - bar) / 2; val rad = min(cx, cy) * 0.92f
     drawCircle(HPal.line, rad, Offset(cx, cy), style = Stroke(1f)); drawLine(HPal.line, Offset(cx, cy - rad), Offset(cx, cy + rad), 1f); drawLine(HPal.line, Offset(cx - rad, cy), Offset(cx + rad, cy), 1f)
-    val zm = (1 shl h.vecZoom).toFloat(); val sw = (h.vecSize + 1.5f)
+    val zm = (1 shl h.vecZoom).toFloat(); val sw = (h.vecSize + 1f) * density
     for (b in 0..2) h.ptBuckets[b].clear()
     for (i in (h.VN - h.decayPts[h.decay]) until h.VN) {
+        val px = h.vx[i] * zm; val py = h.vy[i] * zm
+        if (px * px + py * py > 1.02f) continue
         val b = h.vb[i].toInt().coerceIn(0, 2)
-        h.ptBuckets[b].add(Offset(cx + (h.vx[i] * zm).coerceIn(-1f, 1f) * rad, cy - (h.vy[i] * zm).coerceIn(-1f, 1f) * rad))
+        h.ptBuckets[b].add(Offset(cx + px * rad, cy - py * rad))
     }
     val cols = arrayOf(HPal.red.copy(alpha = 0.72f), HPal.green.copy(alpha = 0.72f), HPal.blue.copy(alpha = 0.78f))
     for (b in 0..2) if (h.ptBuckets[b].isNotEmpty()) drawPoints(h.ptBuckets[b], PointMode.Points, cols[b], strokeWidth = sw)
