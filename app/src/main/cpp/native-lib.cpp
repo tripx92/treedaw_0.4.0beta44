@@ -9,10 +9,13 @@
 #include <thread>
 #include <chrono>
 #include <algorithm>
+#include <vector>
+#include <string>
 #ifdef __ANDROID__
 #include <oboe/Oboe.h>
 #endif
 #include "Engine.h"
+#include "DeviceRate.h"
 #include "treedaw_api.h"
 
 using namespace mdaw;
@@ -151,7 +154,6 @@ public:
 #define MA_NO_DECODING
 #define MA_NO_ENCODING
 #define MINIAUDIO_IMPLEMENTATION
-// MA_FILENO_PATCH
 #ifdef __APPLE__
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
@@ -159,7 +161,6 @@ public:
 #include <cstdio>
 #endif
 #include "miniaudio.h"
-
 #endif
 class AudioIO {
 public:
@@ -167,14 +168,23 @@ public:
     std::atomic<int> xruns{0}, bufMode{1};
     std::mutex ioMtx;                                  // UI-поток / фоновое восстановление; аудио-поток его не берёт
     bool inOn = false;
-    int periodFrames() const { int m = bufMode.load(); return m == 0 ? 256 : m == 1 ? 1024 : 4096; }
+    // Выбор устройств и параметров (beta45): индекс -1 = системное устройство по умолчанию; bufFrames 0 = по режиму Low/Normal/Safe.
+    int pbSel = -1, capSel = -1, devRate = SR, bufFrames = 0;
+    mdaw::RateBridge bridge;                           // активен, если devRate != SR (движок всегда 48 кГц)
+    int periodFrames() const { if (bufFrames > 0) return bufFrames; int m = bufMode.load(); return m == 0 ? 256 : m == 1 ? 1024 : 4096; }
 #ifdef TREEDAW_AUDIO
     ma_device dev; bool devOk = false;
+    ma_context ctx; bool ctxOk = false;
+    std::vector<ma_device_id> pbIds, capIds;           // снимок списка устройств (индексы совпадают с getAudioDevices)
     static void cb(ma_device* d, void* out, const void* in, ma_uint32 frames) { static_cast<AudioIO*>(d->pUserData)->onAudio((float*)out, in ? (const float*)in : nullptr, (int)frames); }
     void onAudio(float* o, const float* in, int numFrames) {
         if (!o || numFrames <= 0) return;
         Engine* e = gEngine.get();                     // один раз: указатель не меняется внутри блока
         if (!e || !running.load(std::memory_order_acquire)) { std::fill(o, o + (size_t)numFrames * 2, 0.f); return; }
+        if (bridge.active()) {                         // устройство на 44.1 кГц: движок 48 кГц -> ресемплер
+            bridge.render(o, numFrames, in, [e](float* oo, int k, const float* mi) { e->process(oo, k, mi, mi ? 1 : 0); });
+            return;
+        }
         for (int done = 0; done < numFrames;) {
             int n = std::min(4096, numFrames - done);
             e->process(o + done * 2, n, in ? in + done : nullptr, in ? 1 : 0); done += n;
@@ -182,21 +192,44 @@ public:
     }
     // beta44: при выходе процесса gEngine (объявлен раньше) уничтожается ПОСЛЕ gIO; без явной остановки потока miniaudio
     // колбэк мог вызвать process() у уже удалённого движка (SIGSEGV в Engine::process, hs_err_pid937.log).
-    ~AudioIO() { running.store(false); std::lock_guard<std::mutex> lk(ioMtx); killDev(); }
-    bool initDev(bool withInput) {                     // под ioMtx
+    ~AudioIO() { running.store(false); std::lock_guard<std::mutex> lk(ioMtx); killDev(); if (ctxOk) { ma_context_uninit(&ctx); ctxOk = false; } }
+    bool ensureCtx() { if (!ctxOk) ctxOk = ma_context_init(nullptr, 0, nullptr, &ctx) == MA_SUCCESS; return ctxOk; }
+    bool tryInit(bool withInput, bool useSel) {        // под ioMtx
         ma_device_config c = ma_device_config_init(withInput ? ma_device_type_duplex : ma_device_type_playback);
-        c.sampleRate = SR; c.playback.format = ma_format_f32; c.playback.channels = 2; c.capture.format = ma_format_f32; c.capture.channels = 1;
+        c.sampleRate = (ma_uint32)devRate; c.playback.format = ma_format_f32; c.playback.channels = 2; c.capture.format = ma_format_f32; c.capture.channels = 1;
         c.periodSizeInFrames = (ma_uint32)periodFrames(); c.periods = 3; c.dataCallback = cb; c.pUserData = this;
-        if (ma_device_init(nullptr, &c, &dev) != MA_SUCCESS) return false;
+        if (useSel) {
+            if (pbSel >= 0 && pbSel < (int)pbIds.size()) c.playback.pDeviceID = &pbIds[(size_t)pbSel];
+            if (withInput && capSel >= 0 && capSel < (int)capIds.size()) c.capture.pDeviceID = &capIds[(size_t)capSel];
+        }
+        if (ma_device_init(ctxOk ? &ctx : nullptr, &c, &dev) != MA_SUCCESS) return false;
         devOk = true; inOn = withInput;
         if (ma_device_start(&dev) != MA_SUCCESS) { ma_device_uninit(&dev); devOk = false; return false; }
         return true;
     }
+    bool initDev(bool withInput) {                     // под ioMtx
+        ensureCtx();
+        bridge.setRate(SR, devRate);                   // поток остановлен (killDev), аудио-колбэка нет
+        if (tryInit(withInput, true)) return true;
+        return (pbSel >= 0 || capSel >= 0) && tryInit(withInput, false);   // выбранное устройство пропало: играем на устройстве по умолчанию
+    }
     void killDev() { if (devOk) { ma_device_uninit(&dev); devOk = false; } }
+    // Список устройств: "P:<имя>" (вывод) и "C:<имя>" (ввод); индекс внутри своего вида = pbSel / capSel.
+    std::vector<std::string> listDevices() {
+        std::lock_guard<std::mutex> lk(ioMtx);
+        std::vector<std::string> r; pbIds.clear(); capIds.clear();
+        if (!ensureCtx()) return r;
+        ma_device_info *pi = nullptr, *ci = nullptr; ma_uint32 pn = 0, cn = 0;
+        if (ma_context_get_devices(&ctx, &pi, &pn, &ci, &cn) != MA_SUCCESS) return r;
+        for (ma_uint32 i = 0; i < pn; i++) { pbIds.push_back(pi[i].id); r.push_back(std::string("P:") + pi[i].name); }
+        for (ma_uint32 i = 0; i < cn; i++) { capIds.push_back(ci[i].id); r.push_back(std::string("C:") + ci[i].name); }
+        return r;
+    }
 #else
     bool devOk = false;                                // сборка без звука (тесты JNI): движок можно гонять вручную
-    bool initDev(bool withInput) { devOk = true; inOn = withInput; return true; }
+    bool initDev(bool withInput) { bridge.setRate(SR, devRate); devOk = true; inOn = withInput; return true; }
     void killDev() { devOk = false; }
+    std::vector<std::string> listDevices() { return {"P:Null output", "C:Null input"}; }
 #endif
     bool open() { std::lock_guard<std::mutex> lk(ioMtx); killDev(); xruns = 0; return initDev(false); }
     bool openInput() { std::lock_guard<std::mutex> lk(ioMtx); if (devOk && inOn) return true; killDev(); if (initDev(true)) { inputLost = false; return true; } return initDev(false) && false; }
@@ -214,11 +247,21 @@ public:
         }).detach();
     }
     int pollXruns() { return xruns.load(); }
-    void perf(float* v) { int p = periodFrames(); v[4] = (float)p; v[5] = (float)(p * 3); v[6] = (float)xruns.load(); v[7] = (float)(p * 3); v[8] = v[5] * 1000.f / (float)SR; }
+    void perf(float* v) { int p = periodFrames(); v[4] = (float)p; v[5] = (float)(p * 3); v[6] = (float)xruns.load(); v[7] = (float)(p * 3); v[8] = v[5] * 1000.f / (float)devRate; }
     int setBufferMode(int mode) {
         bufMode.store(std::max(0, std::min(2, mode)));
+        bufFrames = 0;                                 // режим Low/Normal/Safe отменяет явный размер буфера
         if (running) { bool in = inOn; { std::lock_guard<std::mutex> lk(ioMtx); killDev(); initDev(in); } }
         return periodFrames() * 3;
+    }
+    // Применить выбор: индексы устройств (-1 = по умолчанию), частота 44100/48000, буфер в кадрах (0 = по режиму). До nativeStart только запоминает.
+    bool setConfig(int pb, int cap, int rate, int frames) {
+        std::lock_guard<std::mutex> lk(ioMtx);
+        pbSel = pb < 0 ? -1 : pb; capSel = cap < 0 ? -1 : cap;
+        devRate = rate == 44100 ? 44100 : SR;
+        bufFrames = frames <= 0 ? 0 : std::max(64, std::min(8192, frames));
+        if (!running) return true;
+        bool in = inOn; killDev(); xruns = 0; return initDev(in) || initDev(false);
     }
 };
 #endif
@@ -262,6 +305,19 @@ JF(void, nativePerfReset)(JNIEnv*, jobject) { if (gEngine) gEngine->perfReset();
 JF(jint, nativeSetBufferMode)(JNIEnv*, jobject, jint mode) {
     return gIO.setBufferMode((int)mode);
 }
+// beta45: перечисление и выбор аудиоустройств (Desktop, miniaudio). Android: пустой список (Oboe сам маршрутизирует).
+#ifdef __ANDROID__
+JF(jobjectArray, getAudioDevices)(JNIEnv* env, jobject) { return env->NewObjectArray(0, env->FindClass("java/lang/String"), nullptr); }
+JF(jboolean, setAudioConfig)(JNIEnv*, jobject, jint, jint, jint, jint) { return JNI_FALSE; }
+#else
+JF(jobjectArray, getAudioDevices)(JNIEnv* env, jobject) {
+    std::vector<std::string> l = gIO.listDevices();
+    jobjectArray r = env->NewObjectArray((jsize)l.size(), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < l.size(); i++) { jstring js = env->NewStringUTF(l[i].c_str()); env->SetObjectArrayElement(r, (jsize)i, js); env->DeleteLocalRef(js); }
+    return r;
+}
+JF(jboolean, setAudioConfig)(JNIEnv*, jobject, jint pb, jint cap, jint rate, jint frames) { return gIO.setConfig(pb, cap, rate, frames) ? JNI_TRUE : JNI_FALSE; }
+#endif
 JF(jint, nativeScrubs)(JNIEnv*, jobject) { return gEngine ? gEngine->scrubCount.load() : 0; }
 JF(void, nativeCheckInput)(JNIEnv*, jobject) { if (gIO.inputLost.exchange(false)) gIO.setInput(true); }   // потерянный вход открываем заново
 JF(jboolean, nativeSetInput)(JNIEnv*, jobject, jboolean on) {
