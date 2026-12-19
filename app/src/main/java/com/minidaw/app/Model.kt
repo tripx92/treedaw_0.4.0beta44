@@ -225,7 +225,7 @@ class UiState(val ctx: Context) {
     /** Размер аудио-буфера: 0 Low (минимальная задержка), 1 Normal (≈21 мс, по умолчанию), 2 Safe (≈85 мс, для слабых устройств). */
     var bufMode by mutableIntStateOf(1)
     fun setBufferMode(m: Int) {
-        bufMode = m.coerceIn(0, 2); Native.nativeSetBufferMode(bufMode); Native.nativePerfReset()
+        bufMode = m.coerceIn(0, 2); Native.nativeSetBufferMode(bufMode); Native.nativePerfReset(); AudioSettings.onBufferModePicked(ctx)
         runCatching { ctx.getSharedPreferences("treedaw_ui", Context.MODE_PRIVATE).edit().putInt("bufMode", bufMode).apply() }
     }
 
@@ -233,6 +233,7 @@ class UiState(val ctx: Context) {
         micOk = micGranted
         bufMode = runCatching { ctx.getSharedPreferences("treedaw_ui", Context.MODE_PRIVATE).getInt("bufMode", 1) }.getOrDefault(1).coerceIn(0, 2)
         Native.nativeSetBufferMode(bufMode)      // до открытия потока: Oboe сразу получит нужный размер буфера
+        AudioSettings.restore(ctx)               // Desktop: сохранённые устройства / буфер / частота (на Android no-op)
         audioOk = Native.nativeStart(micGranted)
         Lang.init(ctx)
         midi.start()

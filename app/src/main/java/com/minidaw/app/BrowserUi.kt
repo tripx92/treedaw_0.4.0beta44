@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
+import java.io.File
 
 val AUDIO_EXT = setOf("wav", "flac", "m4a", "aac", "opus", "ogg", "mp3", "mid", "midi", "mp4", "mov", "mkv", "webm")
 
@@ -120,7 +121,7 @@ fun UiState.smartLoad(e: Entry) {
 fun UiState.browserOpen(uri: Uri) {
     val b = browser; b.tree = uri; b.flat = false
     val root = DocumentsContract.getTreeDocumentId(uri)
-    b.stack.clear(); b.stack.add(root to "/"); browserRefresh()
+    b.stack.clear(); b.stack.add(root to (if (uri.scheme == "file") root else "/")); browserRefresh()
 }
 fun UiState.browserRefresh() {
     val b = browser; val tree = b.tree ?: return; val cur = b.stack.lastOrNull() ?: return
@@ -166,13 +167,25 @@ fun BrowserPanel(ui: UiState, modifier: Modifier = Modifier) {
             Btn("📂", false, Modifier.width(26.dp).height(24.dp), Pal.blue) { ui.dialog = "tree" }
             Btn("✕", false, Modifier.width(24.dp).height(24.dp)) { ui.browserStopPreview(); ui.showBrowser = false }
         }
-        LaunchedEffect(Unit) { ui.placesLoad() }
+        LaunchedEffect(Unit) {
+            ui.placesLoad()
+            if (IS_DESKTOP_JVM && b.tree == null && b.picked.isEmpty()) desktopStartDir()?.let { b.src = 2; ui.browserOpen(Uri.fromFile(it)) }   // первый запуск: ~/Music или ~/Downloads
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Btn("Picked", b.src == 0, Modifier.weight(1f).height(24.dp), Pal.orange) { b.src = 0; b.flat = true }
             Btn("Project", b.src == 1, Modifier.weight(1f).height(24.dp), Pal.orange) { b.src = 1; ui.browserProjectRefresh() }
             Btn("Places", b.src == 2, Modifier.weight(1f).height(24.dp), Pal.orange) { b.src = 2; if (b.tree != null) b.flat = false }
         }
         if (b.src == 1) Text(L("Project: ${b.project.size} файлов в папке проекта (записи и запечённые сэмплы)", "Project: ${b.project.size} files in the project folder (recordings and bounced samples)"), color = Pal.dim, fontSize = 10.sp)
+        if (b.src == 2 && IS_DESKTOP_JVM) {
+            val quick = remember { desktopQuickDirs() }; val drives = remember { desktopDrives() }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (pl in quick) Btn("📁 ${pl.label}", b.tree == Uri.fromFile(pl.dir), Modifier.widthIn(min = 64.dp).height(24.dp), Pal.blue) { b.flat = false; ui.browserOpen(Uri.fromFile(pl.dir)) }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (pl in drives) Btn("💽 ${pl.label}", b.tree == Uri.fromFile(pl.dir), Modifier.widthIn(min = 48.dp).height(24.dp), Pal.blue) { b.flat = false; ui.browserOpen(Uri.fromFile(pl.dir)) }
+            }
+        }
         if (b.src == 2) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 b.places.forEachIndexed { i, (n, u) ->
@@ -193,8 +206,11 @@ fun BrowserPanel(ui: UiState, modifier: Modifier = Modifier) {
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Btn("↑", false, Modifier.width(24.dp).height(22.dp)) { if (b.stack.size > 1) { b.stack.removeAt(b.stack.size - 1); ui.browserRefresh() } }
-                Text(b.stack.joinToString("/") { it.second }.replace("//", "/"), color = Pal.dim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Btn("..", false, Modifier.width(28.dp).height(22.dp)) {
+                    if (b.stack.size > 1) { b.stack.removeAt(b.stack.size - 1); ui.browserRefresh() }
+                    else if (b.tree?.scheme == "file") { b.tree?.path?.let { File(it).parentFile }?.let { ui.browserOpen(Uri.fromFile(it)) } }   // Desktop: выше стартовой папки, вплоть до корня диска
+                }
+                Text(if (b.tree?.scheme == "file") (b.stack.lastOrNull()?.first ?: "") else b.stack.joinToString("/") { it.second }.replace("//", "/"), color = Pal.dim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (b.simBusy) Text("≈ …", color = Pal.orange, fontSize = 10.sp)
                 if (b.simRef != null) Btn("≈ ✕", false, Modifier.width(36.dp).height(22.dp), Pal.red) { ui.browserSimilarReset() }
             }

@@ -95,7 +95,7 @@ fun SessionView(ui: UiState, modifier: Modifier = Modifier) {
         val ml = computeMix(ui, maxHeight)
         // колонки дорожек растягиваются, когда дорожек мало: длинные имена клипов и крупнее слоты
         val free = maxWidth - COL_W - 46.dp - COL_W * 2
-        val colW = if (vis.isEmpty()) COL_W else (free / vis.size).coerceIn(COL_W, 132.dp)
+        val colW = if (vis.isEmpty()) COL_W else (free / vis.size).coerceIn(COL_W, if (maxWidth > 900.dp) 200.dp else 132.dp)
         CompositionLocalProvider(LocalMix provides (if (ui.showMixer) ml else MixLayout(0.dp, false, false, false))) {
             Row(Modifier.fillMaxSize()) {
                 Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hs)) {

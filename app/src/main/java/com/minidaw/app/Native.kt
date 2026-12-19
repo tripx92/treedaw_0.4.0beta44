@@ -47,6 +47,10 @@ object Native {
     external fun nativePerf(out: FloatArray)
     external fun nativePerfReset()
     external fun nativeSetBufferMode(mode: Int): Int
+    /** Desktop: список устройств "P:<имя>" (вывод) и "C:<имя>" (ввод); индекс считается внутри своего вида. На Android пусто. */
+    external fun getAudioDevices(): Array<String>
+    /** Desktop: выбор устройств (-1 = по умолчанию), частота 44100/48000, буфер в кадрах (0 = по режиму Low/Normal/Safe). */
+    external fun setAudioConfig(playbackIndex: Int, captureIndex: Int, sampleRate: Int, bufferFrames: Int): Boolean
     external fun nativeScrubs(): Int
     external fun nativeCheckInput()
     /** Единый реестр параметров: scope 0 track, 1 returnA, 2 returnB, 3 master. */
