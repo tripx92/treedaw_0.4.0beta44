@@ -1,9 +1,6 @@
 package com.minidaw.app
 import androidx.compose.foundation.gestures.detectDragGestures
-import kotlin.math.roundToInt
-import androidx.compose.foundation.gestures.detectDragGestures
-import kotlin.math.roundToInt
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.PointerInputChange
 import kotlin.math.roundToInt
 
 import androidx.compose.foundation.*
@@ -292,7 +289,7 @@ fun ClipSlot(ui: UiState, t: TrackUi, s: Int) {
                 .pointerInput(t.id, s, clip.empty) {
                     if (clip.empty || t.isGroup) return@pointerInput
                     var acc = Offset.Zero
-                    androidx.compose.foundation.gestures.detectDragGestures(
+                    detectDragGestures(
                         onDragStart = {
                             acc = Offset.Zero
                             SesDrag.srcTrack = t.id; SesDrag.srcScene = s
@@ -310,7 +307,7 @@ fun ClipSlot(ui: UiState, t: TrackUi, s: Int) {
                             SesDrag.reset()
                         },
                         onDragCancel = { SesDrag.reset() }
-                    ) { ch, drag ->
+                    ) { ch: PointerInputChange, drag: Offset ->
                         ch.consume()
                         acc += drag
                         SesDrag.copyMode = MouseMods.ctrl
