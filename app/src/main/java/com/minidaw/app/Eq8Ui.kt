@@ -20,7 +20,7 @@ private val EQ_COLS = listOf(Color(0xFFFF6B4A), Color(0xFFFFB020), Color(0xFFFFE
 private val DEF_F = floatArrayOf(40f, 100f, 250f, 600f, 1500f, 3500f, 8000f, 14000f)
 private val DEF_T = intArrayOf(1, 2, 3, 3, 3, 3, 5, 6)
 private fun f2x(f: Float, w: Float) = (ln(f.coerceIn(20f, 20000f) / 20f) / ln(1000f)) * w
-private fun x2f(x: Float, w: Float) = (20f * 1000f.pow((x / w).coerceIn(0f, 1f))).coerceIn(20f, 20000f)
+private fun x2f(x: Float, w: Float) = (20f * 1000.0.pow((x / w).coerceIn(0f, 1f).toDouble()).toFloat()).coerceIn(20f, 20000f)
 private fun g2y(g: Float, h: Float) = h * (0.5f - (g.coerceIn(-15f, 15f) / 34f))
 private fun y2g(y: Float, h: Float) = ((0.5f - (y / h)) * 34f).coerceIn(-15f, 15f)
 
@@ -43,6 +43,7 @@ private fun bandMagDb(ft: Int, f0: Float, gdb: Float, q: Float, sc: Float, aq: B
     val db = (10.0 * log10(max(1e-12, (nr * nr + ni * ni) / max(1e-18, dr * dr + di * di)))).toFloat()
     return if (ft == 0 || ft == 7) db * 2f else db
 }
+
 @Composable
 fun Eq8Panel(ui: UiState, t: TrackUi, slot: Int) {
     var selB by remember(t.id, slot) { mutableIntStateOf(0) }
@@ -58,14 +59,6 @@ fun Eq8Panel(ui: UiState, t: TrackUi, slot: Int) {
     val qA = remember(t.id, slot) { Array(2) { FloatArray(8) { 0.71f } } }
     var rev by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(t.id, slot) {
-        mode = Native.getFxExt(t.id, slot, 0).roundToInt().coerceIn(0, 1); aq = Native.getFxExt(t.id, slot, 1) > 0.5f
-        sc = Native.getFxExt(t.id, slot, 2).let { if (it <= 0.001f) 1f else it.coerceIn(0f, 2f) }; og = Native.getFxExt(t.id, slot, 3).coerceIn(-18f, 18f)
-        for (s in 0..1) for (b in 0..7) {
-            val base = (if (s == 1) 60 else 10) + b * 6; val f = Native.getFxExt(t.id, slot, base + 2)
-            if (f > 10f) { onA[s][b] = Native.getFxExt(t.id, slot, base) > 0.5f; tpA[s][b] = Native.getFxExt(t.id, slot, base + 1).roundToInt().coerceIn(0, 7); frA[s][b] = f.coerceIn(20f, 20000f); gnA[s][b] = Native.getFxExt(t.id, slot, base + 3).coerceIn(-15f, 15f); qA[s][b] = Native.getFxExt(t.id, slot, base + 4).coerceIn(0.1f, 18f) }
-        }; rev++
-    }
     fun push(s: Int, b: Int) {
         val base = (if (s == 1) 60 else 10) + b * 6
         ui.setFxExt(t, slot, base, if (onA[s][b]) 1f else 0f); ui.setFxExt(t, slot, base + 1, tpA[s][b].toFloat()); ui.setFxExt(t, slot, base + 2, frA[s][b]); ui.setFxExt(t, slot, base + 3, gnA[s][b]); ui.setFxExt(t, slot, base + 4, qA[s][b]); rev++
@@ -128,11 +121,12 @@ fun Eq8Panel(ui: UiState, t: TrackUi, slot: Int) {
         Row(Modifier.fillMaxWidth().height(42.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Btn(if (onA[si][selB]) "ON" else "OFF", onA[si][selB], Modifier.width(34.dp).height(26.dp), EQ_COLS[selB]) { onA[si][selB] = !onA[si][selB]; push(si, selB) }
             Chooser(EQ_TYPES, tpA[si][selB], { tpA[si][selB] = it; push(si, selB) }, Modifier.width(64.dp).height(26.dp), Pal.btn)
-            Knob("Freq", (ln(frA[si][selB] / 20f) / ln(1000f)).coerceIn(0f, 1f), { v -> frA[si][selB] = 20f * 1000f.pow(v); push(si, selB) }, Modifier.weight(1f), fmt = { val f = frA[si][selB]; if (f >= 1000f) String.format("%.2fk", f / 1000f) else "${f.roundToInt()}Hz" })
-            Knob("Gain", ((gnA[si][selB] + 15f) / 30f).coerceIn(0f, 1f), { v -> gnA[si][selB] = v * 30f - 15f; push(si, selB) }, Modifier.weight(1f), fmt = { String.format("%+.1f", gnA[si][selB]) })
-            Knob("Q", (ln(qA[si][selB] / 0.1f) / ln(180f)).coerceIn(0f, 1f), { v -> qA[si][selB] = 0.1f * 180f.pow(v); push(si, selB) }, Modifier.weight(1f), fmt = { String.format("%.2f", qA[si][selB]) })
-            Knob("Scale", (sc / 2f).coerceIn(0f, 1f), { v -> sc = v * 2f; ui.setFxExt(t, slot, 2, sc); rev++ }, Modifier.weight(1f), fmt = { "${(sc * 100).roundToInt()}%" })
-            Knob("Out", ((og + 12f) / 24f).coerceIn(0f, 1f), { v -> og = v * 24f - 12f; ui.setFxExt(t, slot, 3, og); rev++ }, Modifier.weight(1f), fmt = { String.format("%+.1f", og) })
+            val fStr = frA[si][selB].let { if (it >= 1000f) String.format("%.2fk", it / 1000f) else "${it.roundToInt()}Hz" }
+            Knob("Freq", (ln(frA[si][selB] / 20f) / ln(1000f)).coerceIn(0f, 1f), fStr, EQ_COLS[selB], Modifier.weight(1f)) { v -> frA[si][selB] = 20f * 1000.0.pow(v.toDouble()).toFloat(); push(si, selB) }
+            Knob("Gain", ((gnA[si][selB] + 15f) / 30f).coerceIn(0f, 1f), String.format("%+.1f", gnA[si][selB]), EQ_COLS[selB], Modifier.weight(1f)) { v -> gnA[si][selB] = v * 30f - 15f; push(si, selB) }
+            Knob("Q", (ln(qA[si][selB] / 0.1f) / ln(180f)).coerceIn(0f, 1f), String.format("%.2f", qA[si][selB]), EQ_COLS[selB], Modifier.weight(1f)) { v -> qA[si][selB] = 0.1f * 180.0.pow(v.toDouble()).toFloat(); push(si, selB) }
+            Knob("Scale", (sc / 2f).coerceIn(0f, 1f), "${(sc * 100).roundToInt()}%", Pal.orange, Modifier.weight(1f)) { v -> sc = v * 2f; ui.setFxExt(t, slot, 2, sc); rev++ }
+            Knob("Out", ((og + 12f) / 24f).coerceIn(0f, 1f), String.format("%+.1f", og), Pal.blue, Modifier.weight(1f)) { v -> og = v * 24f - 12f; ui.setFxExt(t, slot, 3, og); rev++ }
         }
     }
 }
