@@ -15,10 +15,11 @@ import java.util.Properties
 
 class ContentValues {
     val map = HashMap<String, Any?>()
-    fun put(k: String, v: String?) { map[k] = v }
-    fun put(k: String, v: Int?) { map[k] = v }
-    fun put(k: String, v: Long?) { map[k] = v }
+    fun put(k: String, v: Any?) { map[k] = v }
+    fun putNull(k: String) { map[k] = null }
 }
+
+data class UriPermission(val uri: Uri, val isReadPermission: Boolean = true, val isWritePermission: Boolean = true)
 
 object Intent { const val FLAG_GRANT_READ_URI_PERMISSION = 1; const val FLAG_GRANT_WRITE_URI_PERMISSION = 2 }
 
@@ -46,6 +47,7 @@ class SharedPreferences(private val file: File) {
 }
 
 class ContentResolver {
+    val persistedUriPermissions: List<UriPermission> get() = emptyList()
     private fun fileOf(uri: Uri): File = File(uri.path ?: "")
     fun openInputStream(uri: Uri): InputStream? = FileInputStream(fileOf(uri))
     fun openOutputStream(uri: Uri, mode: String = "w"): OutputStream? { fileOf(uri).parentFile?.mkdirs(); return FileOutputStream(fileOf(uri), mode.startsWith("wa")) }
