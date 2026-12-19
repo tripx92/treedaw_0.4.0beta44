@@ -10,6 +10,9 @@
 
 namespace mlim {
 
+#ifdef TRANSPARENT
+#undef TRANSPARENT
+#endif
 enum Style { TRANSPARENT = 0, PUNCHY, DYNAMIC, ALLROUND, AGGRESSIVE, MODERN, BUS, SAFE, N_STYLES };
 
 struct StyleDef { float relScale, fastShare, boxScale, fastRel, sat; };
