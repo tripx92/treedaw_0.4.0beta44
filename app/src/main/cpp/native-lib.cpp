@@ -564,9 +564,9 @@ JF(void, metersTargetClear)(JNIEnv*, jobject) { gTargetOn = false; }
 JF(void, metersResetAverage)(JNIEnv*, jobject) { gSpec.resetAvg(); }
 // out: points значений L, затем points значений R; hz[0] = найденная частота, hz[1] = длительность окна, секунды
 JF(void, metersScope)(JNIEnv* env, jobject, jfloatArray out, jint points, jint winLen, jfloat periods, jboolean track, jfloatArray info) {
-    using namespace mdaw::meters; if (!gEngine || points < 8 || env->GetArrayLength(out) < 2 * points) return;
-    static float l[8192], r[8192]; gEngine->scopeCopy(l, r, 8192);
-    std::vector<float> a(points), b(points); float hz = 0; float dur = scopeWindow(l, r, 8192, 48000.f, points, winLen, periods, track == JNI_TRUE, a.data(), b.data(), &hz);
+    using namespace mdaw::meters; if (!gEngine || points < 8 || points > 2048 || env->GetArrayLength(out) < 2 * points) return;
+    static float l[8192], r[8192], a[2048], b[2048]; gEngine->scopeCopy(l, r, 8192);
+    float hz = 0; float dur = scopeWindow(l, r, 8192, 48000.f, points, winLen, periods, track == JNI_TRUE, a, b, &hz);
     FA o(env, out); for (int i = 0; i < points; i++) { o.p[i] = a[i]; o.p[points + i] = b[i]; }
     if (info && env->GetArrayLength(info) >= 2) { FA f(env, info); f.p[0] = hz; f.p[1] = dur; }
 }
