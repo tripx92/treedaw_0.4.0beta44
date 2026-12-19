@@ -433,7 +433,7 @@ JF(jint, theoryScaleMask)(JNIEnv*, jobject, jint scale, jint root) { return mdaw
 JF(jstring, theoryDiatonic)(JNIEnv* env, jobject, jint root, jint scale, jint ext) {
     using namespace mdaw::theory; std::string out;
     for (int d = 0; d < 7; d++) {
-        Chord c; if (!diatonicChord(root, scale, d, ext, c)) continue;
+        mdaw::theory::Chord c; if (!diatonicChord(root, scale, d, ext, c)) continue;
         std::vector<int> p = chordPitches(c, 48 + c.root); if (!out.empty()) out += "\n";
         out += c.symbol + "|" + c.roman + "|" + c.func + "|";
         for (size_t i = 0; i < p.size(); i++) { if (i) out += ","; out += std::to_string(p[i]); }
