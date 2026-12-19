@@ -122,11 +122,11 @@ fun Eq8Panel(ui: UiState, t: TrackUi, slot: Int) {
             Btn(if (onA[si][selB]) "ON" else "OFF", onA[si][selB], Modifier.width(34.dp).height(26.dp), EQ_COLS[selB]) { onA[si][selB] = !onA[si][selB]; push(si, selB) }
             Chooser(EQ_TYPES, tpA[si][selB], { tpA[si][selB] = it; push(si, selB) }, Modifier.width(64.dp).height(26.dp), Pal.btn)
             val fStr = frA[si][selB].let { if (it >= 1000f) String.format("%.2fk", it / 1000f) else "${it.roundToInt()}Hz" }
-            Knob("Freq", (ln(frA[si][selB] / 20f) / ln(1000f)).coerceIn(0f, 1f), fStr, onChange = { v -> frA[si][selB] = 20f * 1000.0.pow(v.toDouble()).toFloat(); push(si, selB) }, modifier = Modifier.weight(1f))
-            Knob("Gain", ((gnA[si][selB] + 15f) / 30f).coerceIn(0f, 1f), String.format("%+.1f", gnA[si][selB]), onChange = { v -> gnA[si][selB] = v * 30f - 15f; push(si, selB) }, modifier = Modifier.weight(1f))
-            Knob("Q", (ln(qA[si][selB] / 0.1f) / ln(180f)).coerceIn(0f, 1f), String.format("%.2f", qA[si][selB]), onChange = { v -> qA[si][selB] = 0.1f * 180.0.pow(v.toDouble()).toFloat(); push(si, selB) }, modifier = Modifier.weight(1f))
-            Knob("Scale", (sc / 2f).coerceIn(0f, 1f), "${(sc * 100).roundToInt()}%", onChange = { v -> sc = v * 2f; ui.setFxExt(t, slot, 2, sc); rev++ }, modifier = Modifier.weight(1f))
-            Knob("Out", ((og + 12f) / 24f).coerceIn(0f, 1f), String.format("%+.1f", og), onChange = { v -> og = v * 24f - 12f; ui.setFxExt(t, slot, 3, og); rev++ }, modifier = Modifier.weight(1f))
+            Knob("Freq", (ln(frA[si][selB] / 20f) / ln(1000f)).coerceIn(0f, 1f), fStr, onChange = { v -> frA[si][selB] = 20f * 1000.0.pow(v.toDouble()).toFloat(); push(si, selB) }, color = EQ_COLS[selB], modifier = Modifier.weight(1f))
+            Knob("Gain", ((gnA[si][selB] + 15f) / 30f).coerceIn(0f, 1f), String.format("%+.1f", gnA[si][selB]), onChange = { v -> gnA[si][selB] = v * 30f - 15f; push(si, selB) }, color = EQ_COLS[selB], modifier = Modifier.weight(1f))
+            Knob("Q", (ln(qA[si][selB] / 0.1f) / ln(180f)).coerceIn(0f, 1f), String.format("%.2f", qA[si][selB]), onChange = { v -> qA[si][selB] = 0.1f * 180.0.pow(v.toDouble()).toFloat(); push(si, selB) }, color = EQ_COLS[selB], modifier = Modifier.weight(1f))
+            Knob("Scale", (sc / 2f).coerceIn(0f, 1f), "${(sc * 100).roundToInt()}%", onChange = { v -> sc = v * 2f; ui.setFxExt(t, slot, 2, sc); rev++ }, color = Pal.orange, modifier = Modifier.weight(1f))
+            Knob("Out", ((og + 12f) / 24f).coerceIn(0f, 1f), String.format("%+.1f", og), onChange = { v -> og = v * 24f - 12f; ui.setFxExt(t, slot, 3, og); rev++ }, color = Pal.blue, modifier = Modifier.weight(1f))
         }
     }
 }
